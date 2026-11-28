@@ -50,12 +50,12 @@ export const updateSkill = async (req, res) => {
     }
 
     const { title, description, category, type, city, status } = req.body;
-    skill.title       = title       ?? skill.title;
+    skill.title = title ?? skill.title;
     skill.description = description ?? skill.description;
-    skill.category    = category    ?? skill.category;
-    skill.type        = type        ?? skill.type;
-    skill.city        = city        ?? skill.city;
-    skill.status      = status      ?? skill.status;
+    skill.category = category ?? skill.category;
+    skill.type = type ?? skill.type;
+    skill.city = city ?? skill.city;
+    skill.status = status ?? skill.status;
 
     await skill.save();
     res.status(200).json(skill);
@@ -82,6 +82,53 @@ export const deleteSkill = async (req, res) => {
 
     await skill.deleteOne();
     res.status(200).json({ message: 'Annonce supprimée' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// GET /api/skills  — recherche, filtres, pagination
+export const getSkills = async (req, res) => {
+  try {
+    // Étape 1 : lire les paramètres de l'URL
+    const { q, category, type, city, page = 1, limit = 10 } = req.query;
+
+    // Étape 2 : construire le filtre
+    const filter = { status: 'active' }; // toujours seulement les actives
+
+    if (category) filter.category = category;
+    if (type) filter.type = type;
+    if (city) filter.city = { $regex: city, $options: 'i' }; // insensible à la casse
+
+    if (q) {
+      filter.$or = [
+        { title: { $regex: q, $options: 'i' } }, // cherche dans le titre
+        { description: { $regex: q, $options: 'i' } }, // cherche dans la description
+      ];
+    }
+
+    // Étape 3 : calcul de la pagination
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum; // ex: page 2, limit 10 → skip 10
+
+    // Étape 4 : requête MongoDB
+    const total = await Skill.countDocuments(filter); // nombre total de résultats
+
+    const data = await Skill
+      .find(filter)
+      .populate('owner', 'name city')
+      .sort({ createdAt: -1 })   // plus récentes d'abord
+      .skip(skip)
+      .limit(limitNum);
+
+    // Réponse avec { data, total, page, pages }  — comme l'issue le demande
+    res.status(200).json({
+      data,
+      total,
+      page: pageNum,
+      pages: Math.ceil(total / limitNum),
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
