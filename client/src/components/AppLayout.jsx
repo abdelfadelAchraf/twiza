@@ -1,94 +1,244 @@
-import { Avatar, Button, Dropdown, Layout, Menu, Typography } from 'antd';
-import { ClockCircleOutlined, LogoutOutlined, UserOutlined } from '@ant-design/icons';
+import { Avatar, Button, Dropdown, Typography, Tag, message } from 'antd';
+import {
+  ClockCircleOutlined,
+  LogoutOutlined,
+  UserOutlined,
+  DashboardOutlined,
+  SafetyCertificateOutlined,
+} from '@ant-design/icons';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../theme';
-import Logo from './Logo';
-import AccentButton from './AccentButton';
 
-const { Header, Content, Footer } = Layout;
+const { Text } = Typography;
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const menuItems = [
-    { key: '/', label: <Link to="/">Accueil</Link> },
-    ...(user
-      ? [
-          { key: '/profile', label: <Link to="/profile">Mon profil</Link> },
-          { key: 'skills', label: 'Annonces', disabled: true },
-          { key: 'bookings', label: 'Réservations', disabled: true },
-          { key: 'wallet', label: 'Portefeuille', disabled: true },
-        ]
-      : []),
-  ];
-
-  const selectedKeys = ['/', '/profile'].includes(location.pathname) ? [location.pathname] : [];
+  const isDashboard = location.pathname === '/dashboard';
 
   const userMenu = {
     items: [
+      { key: 'dashboard', icon: <DashboardOutlined />, label: 'Tableau de bord' },
       { key: 'profile', icon: <UserOutlined />, label: 'Mon profil' },
+      { type: 'divider' },
       { key: 'logout', icon: <LogoutOutlined />, label: 'Déconnexion', danger: true },
     ],
     onClick: ({ key }) => {
+      if (key === 'dashboard') navigate('/dashboard');
       if (key === 'profile') navigate('/profile');
       if (key === 'logout') {
         logout();
         navigate('/');
+        message.info('Vous êtes déconnecté');
       }
     },
   };
 
+  const isAdmin = user?.role === 'admin';
+
+  // Si on est sur le tableau de bord, on laisse Dashboard gérer son sidebar fixe et son layout complet
+  if (isDashboard) {
+    return <Outlet />;
+  }
+
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Header style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
-        <Logo />
+    <div
+      style={{
+        minHeight: '100vh',
+        background: COLORS.background,
+        color: COLORS.text,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {/* NAVBAR CLASSIQUE BLANCHE & ÉPURÉE */}
+      <header
+        style={{
+          background: '#FFFFFF',
+          borderBottom: '1px solid #E5E7EB',
+          position: 'sticky',
+          top: 0,
+          zIndex: 100,
+          padding: '0 24px',
+          height: 64,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 32 }}>
+          {/* LOGO */}
+          <Link
+            to="/"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              textDecoration: 'none',
+              color: COLORS.primary,
+              fontWeight: 800,
+              fontSize: 18,
+              letterSpacing: '-0.02em',
+            }}
+          >
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                background: COLORS.primary,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#FFFFFF',
+                fontWeight: 900,
+                fontSize: 16,
+              }}
+            >
+              ⵣ
+            </div>
+            <span>Twiza</span>
+          </Link>
 
-        <Menu
-          theme="dark"
-          mode="horizontal"
-          items={menuItems}
-          selectedKeys={selectedKeys}
-          style={{ flex: 1, minWidth: 0, borderBottom: 'none' }}
-        />
+          {/* LIENS DE NAVIGATION */}
+          <nav style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
+            <Link
+              to="/"
+              style={{
+                color: location.pathname === '/' ? COLORS.primary : '#4B5563',
+                textDecoration: 'none',
+                fontSize: 14,
+                fontWeight: location.pathname === '/' ? 700 : 500,
+              }}
+            >
+              Accueil
+            </Link>
+            {user && (
+              <Link
+                to="/dashboard"
+                style={{
+                  color: location.pathname === '/dashboard' ? COLORS.primary : '#4B5563',
+                  textDecoration: 'none',
+                  fontSize: 14,
+                  fontWeight: location.pathname === '/dashboard' ? 700 : 500,
+                }}
+              >
+                Tableau de bord
+              </Link>
+            )}
+            <Link
+              to={user ? '/profile' : '/login'}
+              style={{
+                color: location.pathname === '/profile' ? COLORS.primary : '#4B5563',
+                textDecoration: 'none',
+                fontSize: 14,
+                fontWeight: location.pathname === '/profile' ? 700 : 500,
+              }}
+            >
+              {user ? 'Mon profil' : 'À propos'}
+            </Link>
+          </nav>
+        </div>
 
-        {user ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <span style={{ color: COLORS.accent, fontWeight: 600, whiteSpace: 'nowrap' }}>
-              <ClockCircleOutlined /> {user.credits}h
-            </span>
-            <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
-              <Button type="text" style={{ color: '#fff', height: 'auto', padding: '4px 8px' }}>
-                <Avatar size="small" style={{ background: COLORS.accent, color: COLORS.text }}>
-                  {user.name?.[0]?.toUpperCase()}
-                </Avatar>
-                <span style={{ marginLeft: 8 }}>{user.name?.split(' ')[0]}</span>
+        {/* ACTIONS UTILISATEUR OU BOUTONS CONNEXION */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {user ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              {isAdmin && (
+                <Tag color="gold" style={{ borderRadius: 6, margin: 0 }}>
+                  <SafetyCertificateOutlined /> Admin
+                </Tag>
+              )}
+              <div
+                style={{
+                  background: 'rgba(43, 63, 163, 0.08)',
+                  color: COLORS.primary,
+                  padding: '5px 12px',
+                  borderRadius: 8,
+                  fontWeight: 700,
+                  fontSize: 13,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  border: '1px solid rgba(43, 63, 163, 0.15)',
+                }}
+              >
+                <ClockCircleOutlined /> {user.credits}h
+              </div>
+
+              <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
+                <Button
+                  type="text"
+                  style={{
+                    padding: '4px 8px',
+                    height: 'auto',
+                    borderRadius: 8,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Avatar
+                    size={32}
+                    style={{
+                      backgroundColor: COLORS.primary,
+                      color: '#FFFFFF',
+                      fontWeight: 700,
+                      borderRadius: 8,
+                    }}
+                  >
+                    {user.name?.[0]?.toUpperCase()}
+                  </Avatar>
+                  <span style={{ fontWeight: 600, fontSize: 13, color: '#374151' }}>
+                    {user.name?.split(' ')[0]}
+                  </span>
+                </Button>
+              </Dropdown>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Button type="text" onClick={() => navigate('/login')} style={{ fontWeight: 600 }}>
+                Connexion
               </Button>
-            </Dropdown>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button type="text" style={{ color: '#fff' }} onClick={() => navigate('/login')}>
-              Connexion
-            </Button>
-            <AccentButton onClick={() => navigate('/register')}>Rejoindre</AccentButton>
-          </div>
-        )}
-      </Header>
+              <Button
+                type="primary"
+                onClick={() => navigate('/register')}
+                style={{
+                  borderRadius: 8,
+                  fontWeight: 600,
+                  background: COLORS.primary,
+                }}
+              >
+                Rejoindre Twiza
+              </Button>
+            </div>
+          )}
+        </div>
+      </header>
 
-      <Content style={{ padding: 24 }}>
-        <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+      {/* CONTENU PRINCIPAL */}
+      <main style={{ flex: 1, padding: location.pathname === '/' ? 0 : '24px 16px' }}>
+        <div style={{ maxWidth: location.pathname === '/' ? '100%' : 1100, margin: '0 auto' }}>
           <Outlet />
         </div>
-      </Content>
+      </main>
 
-      <Footer style={{ textAlign: 'center' }}>
-        <Typography.Text type="secondary">
-          Twiza © {new Date().getFullYear()} · Chaque heure compte
-        </Typography.Text>
-      </Footer>
-    </Layout>
+      {/* FOOTER CLAIR */}
+      <footer
+        style={{
+          textAlign: 'center',
+          padding: '24px 16px',
+          background: '#FFFFFF',
+          borderTop: '1px solid #E5E7EB',
+          color: '#6B7280',
+          fontSize: 13,
+        }}
+      >
+        Twiza (ثويزا) © {new Date().getFullYear()} · Chaque heure compte · Plateforme d'échange de compétences
+      </footer>
+    </div>
   );
 }
