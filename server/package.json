@@ -1,0 +1,26 @@
+{
+  "name": "twiza-server",
+  "version": "1.0.0",
+  "description": "API REST de Twiza, plateforme d'échange de compétences (banque de temps)",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+  "start": "node server.js",
+  "predev": "docker compose -f ../docker-compose.yml up -d --wait",
+  "dev": "nodemon server.js",
+  "db:up": "docker compose -f ../docker-compose.yml up -d --wait",
+  "db:stop": "docker compose -f ../docker-compose.yml stop",
+  "db:reset": "docker compose -f ../docker-compose.yml down -v"
+},
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

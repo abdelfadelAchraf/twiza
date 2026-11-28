@@ -1,0 +1,24 @@
+import { Route, Routes } from 'react-router-dom';
+import AppLayout from './components/AppLayout';
+import { GuestRoute, PrivateRoute } from './components/RouteGuards';
+import Home from './pages/Home';
+import Login from './pages/Login';
+import Register from './pages/Register';
+import Profile from './pages/Profile';
+import PublicProfile from './pages/PublicProfile';
+import NotFound from './pages/NotFound';
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
+        <Route path="/register" element={<GuestRoute><Register /></GuestRoute>} />
+        <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
+        <Route path="/users/:id" element={<PrivateRoute><PublicProfile /></PrivateRoute>} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}
