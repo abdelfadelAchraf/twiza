@@ -15,6 +15,10 @@ import {
   Empty,
   Badge,
   Tooltip,
+  Input,
+  Select,
+  Modal,
+  InputNumber,
 } from 'antd';
 import {
   ClockCircleOutlined,
@@ -35,6 +39,15 @@ import {
   WalletOutlined,
   LogoutOutlined,
   HomeOutlined,
+  BookOutlined,
+  EnvironmentOutlined,
+  RightOutlined,
+  EditOutlined,
+  DeleteOutlined,
+  SearchOutlined,
+  TeamOutlined,
+  DollarCircleOutlined,
+  CrownOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate, Link } from 'react-router-dom';
@@ -49,6 +62,14 @@ import {
 } from '../services/bookingService';
 import { getMyTransactionsRequest } from '../services/transactionService';
 import { getMeRequest } from '../services/authService';
+import {
+  getAdminStatsRequest,
+  getAdminUsersRequest,
+  updateUserSuspensionRequest,
+  updateUserRoleRequest,
+  updateUserCreditsRequest,
+  deleteUserRequest,
+} from '../services/adminService';
 import CreateBookingModal from '../components/CreateBookingModal';
 
 const { Title, Text, Paragraph } = Typography;
@@ -64,41 +85,232 @@ const statusTagConfig = {
 export default function Dashboard() {
   const { user, setUser, logout } = useAuth();
   const navigate = useNavigate();
+  const isAdmin = user?.role === 'admin';
   const [activeTab, setActiveTab] = useState('overview');
+
+  // Bookings - chargement paresseux (lazy)
   const [bookings, setBookings] = useState([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [bookingsLoaded, setBookingsLoaded] = useState(false);
+
+  // Transactions - chargement paresseux (lazy)
   const [transactions, setTransactions] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [transactionsLoading, setTransactionsLoading] = useState(false);
+  const [transactionsLoaded, setTransactionsLoaded] = useState(false);
+
+  // Administration - état et filtres
+  const [adminStats, setAdminStats] = useState(null);
+  const [adminStatsLoading, setAdminStatsLoading] = useState(false);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
+  const [adminSearch, setAdminSearch] = useState('');
+  const [adminRoleFilter, setAdminRoleFilter] = useState('all');
+  const [adminStatusFilter, setAdminStatusFilter] = useState('all');
+  const [adminActionLoadingId, setAdminActionLoadingId] = useState(null);
+
+  // Modal d'ajustement des crédits
+  const [creditModalOpen, setCreditModalOpen] = useState(false);
+  const [selectedUserForCredit, setSelectedUserForCredit] = useState(null);
+  const [newCreditValue, setNewCreditValue] = useState(0);
+  const [creditSaving, setCreditSaving] = useState(false);
+
+  const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  // Charger uniquement le profil utilisateur au montage
+  const loadUser = useCallback(async () => {
     try {
-      const [bookingsData, txData, freshUser] = await Promise.all([
-        getMyBookingsRequest(),
-        getMyTransactionsRequest(),
-        getMeRequest().catch(() => null),
-      ]);
-      setBookings(bookingsData || []);
-      setTransactions(txData || []);
+      const freshUser = await getMeRequest();
       if (freshUser) setUser(freshUser);
-    } catch (err) {
-      message.error(err.response?.data?.message || 'Erreur lors du chargement des données');
-    } finally {
-      setLoading(false);
+    } catch {
+      // ignore
     }
   }, [setUser]);
 
+  // Charger les réservations à la demande
+  const loadBookings = useCallback(async () => {
+    setBookingsLoading(true);
+    try {
+      const data = await getMyBookingsRequest();
+      setBookings(data || []);
+      setBookingsLoaded(true);
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Erreur lors du chargement des réservations');
+    } finally {
+      setBookingsLoading(false);
+    }
+  }, []);
+
+  // Charger les transactions à la demande
+  const loadTransactions = useCallback(async () => {
+    setTransactionsLoading(true);
+    try {
+      const data = await getMyTransactionsRequest();
+      setTransactions(data || []);
+      setTransactionsLoaded(true);
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Erreur lors du chargement des transactions');
+    } finally {
+      setTransactionsLoading(false);
+    }
+  }, []);
+
+  // Charger les données de l'espace administration (stats + liste filtrée des utilisateurs)
+  const loadAdminData = useCallback(async (overrides = {}) => {
+    setAdminUsersLoading(true);
+    setAdminStatsLoading(true);
+    try {
+      const queryParams = {
+        q: overrides.q !== undefined ? overrides.q : adminSearch,
+        role: (overrides.role || adminRoleFilter) !== 'all' ? (overrides.role || adminRoleFilter) : undefined,
+        status: (overrides.status || adminStatusFilter) !== 'all' ? (overrides.status || adminStatusFilter) : undefined,
+      };
+
+      const [statsData, usersData] = await Promise.all([
+        getAdminStatsRequest().catch(() => null),
+        getAdminUsersRequest(queryParams).catch(() => []),
+      ]);
+
+      if (statsData) setAdminStats(statsData);
+      setAdminUsers(usersData || []);
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Erreur lors du chargement des données administrateur');
+    } finally {
+      setAdminUsersLoading(false);
+      setAdminStatsLoading(false);
+    }
+  }, [adminSearch, adminRoleFilter, adminStatusFilter]);
+
+  // Synchronisation initiale du profil uniquement (sans requêtes réservations/transactions)
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadUser();
+  }, [loadUser]);
+
+  // LAZY LOADING : déclencher les requêtes selon la section active et les droits
+  useEffect(() => {
+    if (activeTab === 'incoming' || activeTab === 'outgoing') {
+      if (!bookingsLoaded) {
+        loadBookings();
+      }
+    } else if (activeTab === 'wallet') {
+      if (!transactionsLoaded) {
+        loadTransactions();
+      }
+    } else if (activeTab === 'admin' || (isAdmin && activeTab === 'overview')) {
+      loadAdminData();
+    }
+  }, [activeTab, isAdmin, bookingsLoaded, transactionsLoaded, loadBookings, loadTransactions, loadAdminData]);
+
+  // Rafraîchissement ciblé selon la vue active
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await loadUser();
+      if (activeTab === 'incoming' || activeTab === 'outgoing') {
+        await loadBookings();
+      } else if (activeTab === 'wallet') {
+        await loadTransactions();
+      } else if (activeTab === 'admin') {
+        await loadAdminData();
+      } else {
+        // En vue d'ensemble, rafraîchir aussi les utilisateurs si admin
+        const tasks = [];
+        if (isAdmin) tasks.push(loadAdminData());
+        if (bookingsLoaded) tasks.push(loadBookings());
+        if (transactionsLoaded) tasks.push(loadTransactions());
+        if (tasks.length > 0) await Promise.all(tasks);
+      }
+      message.success('Données actualisées');
+    } catch {
+      message.error('Erreur lors de l’actualisation');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  // Actions administratives sur les utilisateurs
+  const handleToggleSuspend = async (targetUser) => {
+    setAdminActionLoadingId(targetUser._id);
+    try {
+      const res = await updateUserSuspensionRequest(targetUser._id, !targetUser.isSuspended);
+      message.success(res.message || 'Statut mis à jour');
+      setAdminUsers((prev) =>
+        prev.map((u) => (u._id === targetUser._id ? { ...u, isSuspended: !targetUser.isSuspended } : u))
+      );
+      getAdminStatsRequest().then((st) => st && setAdminStats(st)).catch(() => {});
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Erreur lors de la modification du statut');
+    } finally {
+      setAdminActionLoadingId(null);
+    }
+  };
+
+  const handleToggleRole = async (targetUser) => {
+    const nextRole = targetUser.role === 'admin' ? 'user' : 'admin';
+    setAdminActionLoadingId(targetUser._id);
+    try {
+      const res = await updateUserRoleRequest(targetUser._id, nextRole);
+      message.success(res.message || 'Rôle mis à jour');
+      setAdminUsers((prev) =>
+        prev.map((u) => (u._id === targetUser._id ? { ...u, role: nextRole } : u))
+      );
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Erreur lors du changement de rôle');
+    } finally {
+      setAdminActionLoadingId(null);
+    }
+  };
+
+  const handleOpenCreditModal = (targetUser) => {
+    setSelectedUserForCredit(targetUser);
+    setNewCreditValue(targetUser.credits ?? 0);
+    setCreditModalOpen(true);
+  };
+
+  const handleSaveCredits = async () => {
+    if (!selectedUserForCredit) return;
+    setCreditSaving(true);
+    try {
+      const res = await updateUserCreditsRequest(selectedUserForCredit._id, newCreditValue);
+      message.success(res.message || 'Crédits ajustés avec succès');
+      setAdminUsers((prev) =>
+        prev.map((u) => (u._id === selectedUserForCredit._id ? { ...u, credits: newCreditValue } : u))
+      );
+      setCreditModalOpen(false);
+      setSelectedUserForCredit(null);
+      getAdminStatsRequest().then((st) => st && setAdminStats(st)).catch(() => {});
+    } catch (err) {
+      message.error(err.response?.data?.message || "Erreur lors de l'ajustement des crédits");
+    } finally {
+      setCreditSaving(false);
+    }
+  };
+
+  const handleDeleteUser = async (targetUser) => {
+    setAdminActionLoadingId(targetUser._id);
+    try {
+      const res = await deleteUserRequest(targetUser._id);
+      message.success(res.message || 'Utilisateur supprimé');
+      setAdminUsers((prev) => prev.filter((u) => u._id !== targetUser._id));
+      getAdminStatsRequest().then((st) => st && setAdminStats(st)).catch(() => {});
+    } catch (err) {
+      message.error(err.response?.data?.message || "Erreur lors de la suppression de l'utilisateur");
+    } finally {
+      setAdminActionLoadingId(null);
+    }
+  };
 
   const handleAction = async (id, actionFn, successMsg) => {
     setActionLoadingId(id);
     try {
       await actionFn(id);
       message.success(successMsg);
-      await loadData();
+      await Promise.all([
+        loadBookings(),
+        loadUser(),
+        transactionsLoaded ? loadTransactions() : Promise.resolve(),
+      ]);
     } catch (err) {
       message.error(err.response?.data?.message || 'Erreur lors de l’opération');
     } finally {
@@ -109,7 +321,16 @@ export default function Dashboard() {
   const incomingBookings = bookings.filter((b) => b.provider?._id === user?._id);
   const outgoingBookings = bookings.filter((b) => b.requester?._id === user?._id);
   const pendingIncomingCount = incomingBookings.filter((b) => b.status === 'pending').length;
-  const isAdmin = user?.role === 'admin';
+
+  // Totaux heures gagnées et dépensées
+  let totalEarned = 0;
+  let totalSpent = 0;
+  transactions.forEach((tx) => {
+    if (tx.to?._id === user?._id) totalEarned += tx.hours || 0;
+    else totalSpent += tx.hours || 0;
+  });
+  totalEarned = Number(totalEarned.toFixed(1));
+  totalSpent = Number(totalSpent.toFixed(1));
 
   // Colonnes demandes reçues (Prestataire)
   const incomingColumns = [
@@ -318,45 +539,237 @@ export default function Dashboard() {
       title: 'Date',
       dataIndex: 'createdAt',
       key: 'createdAt',
-      render: (d) => dayjs(d).format('DD/MM/YYYY HH:mm'),
+      render: (d) => (
+        <div>
+          <div style={{ fontWeight: 500, color: '#111827' }}>{dayjs(d).format('DD/MM/YYYY')}</div>
+          <Text type="secondary" style={{ fontSize: 11 }}>{dayjs(d).format('HH:mm')}</Text>
+        </div>
+      ),
     },
     {
-      title: 'Type',
-      key: 'type',
+      title: 'Personne',
+      key: 'person',
       render: (_, tx) => {
-        const isCredit = tx.to?._id === user?._id;
-        return isCredit ? (
-          <Tag color="green" icon={<ArrowDownOutlined />} style={{ borderRadius: 6 }}>Crédit reçu</Tag>
-        ) : (
-          <Tag color="volcano" icon={<ArrowUpOutlined />} style={{ borderRadius: 6 }}>Débit transféré</Tag>
-        );
-      },
-    },
-    {
-      title: 'Contrepartie',
-      key: 'counterparty',
-      render: (_, tx) => {
-        const other = tx.to?._id === user?._id ? tx.from : tx.to;
+        const isEarned = tx.to?._id === user?._id;
+        const otherPerson = isEarned ? tx.from : tx.to;
         return (
           <Space>
-            <Avatar size="small" style={{ background: COLORS.primary, borderRadius: 4 }}>
-              {other?.name?.[0]?.toUpperCase()}
+            <Avatar style={{ backgroundColor: COLORS.primary, borderRadius: 4 }}>
+              {otherPerson?.name?.[0]?.toUpperCase() || <UserOutlined />}
             </Avatar>
-            <span>{other?.name || 'Membre'}</span>
+            <div>
+              <div style={{ fontWeight: 600, color: '#111827' }}>{otherPerson?.name || 'Membre'}</div>
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                {isEarned ? 'Donneur du service' : 'Bénéficiaire'} {otherPerson?.city && `· ${otherPerson.city}`}
+              </Text>
+            </div>
           </Space>
         );
       },
     },
     {
-      title: 'Montant',
+      title: 'Sens du mouvement',
+      key: 'direction',
+      render: (_, tx) => {
+        const isEarned = tx.to?._id === user?._id;
+        return isEarned ? (
+          <Tag color="success" icon={<ArrowDownOutlined />} style={{ borderRadius: 6, fontWeight: 600 }}>
+            Gagné
+          </Tag>
+        ) : (
+          <Tag color="error" icon={<ArrowUpOutlined />} style={{ borderRadius: 6, fontWeight: 600 }}>
+            Dépensé
+          </Tag>
+        );
+      },
+    },
+    {
+      title: 'Heures',
       dataIndex: 'hours',
       key: 'hours',
+      align: 'right',
       render: (h, tx) => {
-        const isCredit = tx.to?._id === user?._id;
+        const isEarned = tx.to?._id === user?._id;
         return (
-          <span style={{ fontWeight: 700, color: isCredit ? '#10B981' : '#EF4444' }}>
-            {isCredit ? `+${h} h` : `-${h} h`}
+          <span style={{ fontWeight: 800, fontSize: 15, color: isEarned ? '#10B981' : '#EF4444' }}>
+            {isEarned ? `+${h} h` : `-${h} h`}
           </span>
+        );
+      },
+    },
+  ];
+
+  // Colonnes de gestion des utilisateurs pour l'administrateur
+  const adminUserColumns = [
+    {
+      title: 'Membre',
+      key: 'user',
+      render: (_, record) => {
+        const isSelf = record._id === user?._id;
+        const isAdminRole = record.role === 'admin';
+        return (
+          <Space>
+            <Avatar
+              style={{
+                backgroundColor: isAdminRole ? '#7C3AED' : COLORS.primary,
+                borderRadius: 6,
+                fontWeight: 700,
+              }}
+            >
+              {record.name?.[0]?.toUpperCase() || <UserOutlined />}
+            </Avatar>
+            <div>
+              <div style={{ fontWeight: 600, color: '#111827', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>{record.name}</span>
+                {isSelf && (
+                  <Tag color="cyan" style={{ fontSize: 10, lineHeight: '18px', padding: '0 6px', borderRadius: 4 }}>
+                    Vous
+                  </Tag>
+                )}
+              </div>
+              <Text type="secondary" style={{ fontSize: 12 }}>{record.email}</Text>
+            </div>
+          </Space>
+        );
+      },
+    },
+    {
+      title: 'Ville',
+      dataIndex: 'city',
+      key: 'city',
+      render: (city) => city || <Text type="secondary" italic>Non renseignée</Text>,
+    },
+    {
+      title: 'Rôle',
+      dataIndex: 'role',
+      key: 'role',
+      render: (r) => {
+        const isAdminRole = r === 'admin';
+        return (
+          <Tag
+            color={isAdminRole ? 'purple' : 'blue'}
+            style={{ borderRadius: 6, fontWeight: 600 }}
+          >
+            {isAdminRole ? '👑 Admin' : 'Membre'}
+          </Tag>
+        );
+      },
+    },
+    {
+      title: 'Solde de temps',
+      dataIndex: 'credits',
+      key: 'credits',
+      align: 'right',
+      render: (cr, record) => {
+        const isNegative = (cr ?? 0) < 0;
+        return (
+          <Space>
+            <span
+              style={{
+                fontWeight: 800,
+                fontSize: 14,
+                color: isNegative ? '#EF4444' : COLORS.accent,
+              }}
+            >
+              {cr ?? 0} h
+            </span>
+            <Tooltip title="Ajuster les crédits">
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined style={{ fontSize: 12, color: '#6B7280' }} />}
+                onClick={() => handleOpenCreditModal(record)}
+              />
+            </Tooltip>
+          </Space>
+        );
+      },
+    },
+    {
+      title: 'Statut',
+      dataIndex: 'isSuspended',
+      key: 'isSuspended',
+      render: (suspended) =>
+        suspended ? (
+          <Tag color="error" style={{ borderRadius: 6, fontWeight: 600 }}>Suspendu</Tag>
+        ) : (
+          <Tag color="success" style={{ borderRadius: 6, fontWeight: 600 }}>Actif</Tag>
+        ),
+    },
+    {
+      title: 'Inscrit le',
+      dataIndex: 'createdAt',
+      key: 'createdAt',
+      render: (d) => dayjs(d).format('DD/MM/YYYY'),
+    },
+    {
+      title: 'Actions',
+      key: 'actions',
+      align: 'right',
+      render: (_, record) => {
+        const isSelf = record._id === user?._id;
+        const isBusy = adminActionLoadingId === record._id;
+
+        if (isSelf) {
+          return <Text type="secondary" italic style={{ fontSize: 12 }}>Compte courant</Text>;
+        }
+
+        return (
+          <Space size="small">
+            <Popconfirm
+              title={record.isSuspended ? 'Réactiver cet utilisateur ?' : 'Suspendre cet utilisateur ?'}
+              description={
+                record.isSuspended
+                  ? "L'utilisateur pourra de nouveau se connecter."
+                  : "L'utilisateur ne pourra plus se connecter à Twiza."
+              }
+              onConfirm={() => handleToggleSuspend(record)}
+              okText="Oui"
+              cancelText="Non"
+            >
+              <Button
+                size="small"
+                danger={!record.isSuspended}
+                loading={isBusy}
+                style={{ borderRadius: 6 }}
+              >
+                {record.isSuspended ? 'Réactiver' : 'Suspendre'}
+              </Button>
+            </Popconfirm>
+
+            <Popconfirm
+              title={
+                record.role === 'admin'
+                  ? 'Rétrograder cet administrateur en membre ?'
+                  : 'Promouvoir cet utilisateur comme administrateur ?'
+              }
+              onConfirm={() => handleToggleRole(record)}
+              okText="Oui"
+              cancelText="Non"
+            >
+              <Button size="small" loading={isBusy} style={{ borderRadius: 6 }}>
+                {record.role === 'admin' ? 'Rétrograder' : 'Promouvoir'}
+              </Button>
+            </Popconfirm>
+
+            <Popconfirm
+              title={`Supprimer définitivement ${record.name} ?`}
+              description="Cette action est irréversible et annulera ses réservations en cours."
+              onConfirm={() => handleDeleteUser(record)}
+              okText="Supprimer"
+              okButtonProps={{ danger: true }}
+              cancelText="Annuler"
+            >
+              <Button
+                type="text"
+                danger
+                size="small"
+                icon={<DeleteOutlined />}
+                loading={isBusy}
+                style={{ borderRadius: 6 }}
+              />
+            </Popconfirm>
+          </Space>
         );
       },
     },
@@ -373,25 +786,27 @@ export default function Dashboard() {
       key: 'incoming',
       label: 'Demandes reçues',
       icon: <InboxOutlined />,
-      badge: pendingIncomingCount > 0 ? pendingIncomingCount : null,
+      badge: bookingsLoaded && pendingIncomingCount > 0 ? pendingIncomingCount : null,
     },
     {
       key: 'outgoing',
       label: 'Mes réservations',
       icon: <SendOutlined />,
-      count: outgoingBookings.length,
+      count: bookingsLoaded ? outgoingBookings.length : undefined,
     },
     {
       key: 'wallet',
       label: 'Portefeuille & Historique',
       icon: <WalletOutlined />,
+      count: transactionsLoaded ? transactions.length : undefined,
     },
     ...(isAdmin
       ? [
           {
             key: 'admin',
-            label: 'Administration',
-            icon: <SafetyCertificateOutlined />,
+            label: 'Gestion des utilisateurs',
+            icon: <TeamOutlined />,
+            count: adminUsers.length > 0 ? adminUsers.length : undefined,
           },
         ]
       : []),
@@ -639,7 +1054,7 @@ export default function Dashboard() {
               {activeTab === 'incoming' && 'Demandes reçues (Prestataire)'}
               {activeTab === 'outgoing' && 'Mes réservations (Demandeur)'}
               {activeTab === 'wallet' && 'Portefeuille de temps & Historique'}
-              {activeTab === 'admin' && 'Administration de la plateforme'}
+              {activeTab === 'admin' && 'Gestion des utilisateurs & Administration'}
             </Title>
             <Text type="secondary" style={{ fontSize: 13 }}>
               Twiza : chaque heure donnée équivaut à une heure reçue.
@@ -648,7 +1063,7 @@ export default function Dashboard() {
 
           <Space>
             <Tooltip title="Actualiser les données">
-              <Button icon={<ReloadOutlined />} onClick={loadData} loading={loading} style={{ borderRadius: 8 }} />
+              <Button icon={<ReloadOutlined />} onClick={handleRefresh} loading={refreshing} style={{ borderRadius: 8 }} />
             </Tooltip>
           </Space>
         </div>
@@ -674,26 +1089,14 @@ export default function Dashboard() {
               <Col xs={24} sm={12} lg={6}>
                 <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
                   <Statistic
-                    title="Demandes à traiter"
-                    value={pendingIncomingCount}
-                    valueStyle={{ color: pendingIncomingCount > 0 ? '#F59E0B' : '#10B981', fontWeight: 800 }}
-                    prefix={<CalendarOutlined />}
+                    title="Compétences offertes"
+                    value={user?.skills?.length ?? 0}
+                    valueStyle={{ color: COLORS.primary, fontWeight: 800 }}
+                    prefix={<BookOutlined />}
                   />
                   <Text type="secondary" style={{ fontSize: 11 }}>
-                    {pendingIncomingCount > 0 ? 'Réponse attendue' : 'À jour'}
+                    {user?.skills?.length > 0 ? 'Compétences partagées' : 'Profil membre'}
                   </Text>
-                </Card>
-              </Col>
-
-              <Col xs={24} sm={12} lg={6}>
-                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
-                  <Statistic
-                    title="Échanges réussis"
-                    value={transactions.length}
-                    valueStyle={{ color: '#10B981', fontWeight: 800 }}
-                    prefix={<CheckCircleOutlined />}
-                  />
-                  <Text type="secondary" style={{ fontSize: 11 }}>Transferts atomiques effectués</Text>
                 </Card>
               </Col>
 
@@ -711,47 +1114,303 @@ export default function Dashboard() {
                   </Text>
                 </Card>
               </Col>
+
+              <Col xs={24} sm={12} lg={6}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
+                  <Statistic
+                    title="Ville de résidence"
+                    value={user?.city || 'Maroc'}
+                    valueStyle={{ color: '#10B981', fontWeight: 800, fontSize: 18 }}
+                    prefix={<EnvironmentOutlined />}
+                  />
+                  <Text type="secondary" style={{ fontSize: 11 }}>Communauté solidaire</Text>
+                </Card>
+              </Col>
             </Row>
 
-            {/* DERNIÈRES DEMANDES REÇUES */}
-            <Card
-              title={<span style={{ fontWeight: 700, color: '#111827' }}>Demandes reçues récentes</span>}
-              extra={
-                <Button type="link" onClick={() => setActiveTab('incoming')}>
-                  Voir tout ({incomingBookings.length})
-                </Button>
-              }
-              style={{ borderRadius: 8, border: '1px solid #E5E7EB', marginBottom: 24 }}
-            >
-              <Table
-                dataSource={incomingBookings.slice(0, 4)}
-                columns={incomingColumns}
-                rowKey="_id"
-                loading={loading}
-                pagination={false}
-                locale={{ emptyText: <Empty description="Aucune demande de service reçue" /> }}
-              />
-            </Card>
+            {/* SECTIONS D'ACCÈS RAPIDE AUX MODULES */}
+            <Title level={5} style={{ marginBottom: 16, color: '#111827', fontWeight: 700 }}>
+              Gestion de vos échanges de temps
+            </Title>
 
-            {/* DERNIÈRES TRANSACTIONS */}
-            <Card
-              title={<span style={{ fontWeight: 700, color: '#111827' }}>Dernières transactions de crédits</span>}
-              extra={
-                <Button type="link" onClick={() => setActiveTab('wallet')}>
-                  Voir l'historique ({transactions.length})
-                </Button>
-              }
-              style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}
-            >
-              <Table
-                dataSource={transactions.slice(0, 4)}
-                columns={transactionColumns}
-                rowKey="_id"
-                loading={loading}
-                pagination={false}
-                locale={{ emptyText: <Empty description="Aucune transaction pour l'instant" /> }}
-              />
-            </Card>
+            <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
+              <Col xs={24} sm={12} md={isAdmin ? 6 : 8}>
+                <Card
+                  hoverable
+                  style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
+                  bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(43, 63, 163, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.primary }}>
+                          <InboxOutlined style={{ fontSize: 18 }} />
+                        </div>
+                        <Text strong style={{ fontSize: 15, color: '#111827' }}>Demandes reçues</Text>
+                      </div>
+                      {bookingsLoaded && pendingIncomingCount > 0 && (
+                        <Badge count={pendingIncomingCount} style={{ backgroundColor: '#EF4444' }} />
+                      )}
+                    </div>
+                    <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
+                      Répondez aux demandes des membres qui souhaitent bénéficier de vos compétences.
+                    </Paragraph>
+                  </div>
+                  <Button
+                    type="primary"
+                    ghost
+                    block
+                    icon={<RightOutlined />}
+                    style={{ borderRadius: 6, fontWeight: 600 }}
+                    onClick={() => setActiveTab('incoming')}
+                  >
+                    {bookingsLoaded ? `Voir les demandes (${incomingBookings.length})` : 'Consulter mes demandes'}
+                  </Button>
+                </Card>
+              </Col>
+
+              <Col xs={24} sm={12} md={isAdmin ? 6 : 8}>
+                <Card
+                  hoverable
+                  style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
+                  bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(230, 168, 23, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.accent }}>
+                          <SendOutlined style={{ fontSize: 18 }} />
+                        </div>
+                        <Text strong style={{ fontSize: 15, color: '#111827' }}>Mes réservations</Text>
+                      </div>
+                      {bookingsLoaded && (
+                        <Tag color="gold" style={{ borderRadius: 6 }}>{outgoingBookings.length} envoyée{outgoingBookings.length > 1 ? 's' : ''}</Tag>
+                      )}
+                    </div>
+                    <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
+                      Suivez le statut de vos réservations envoyées et validez les services reçus.
+                    </Paragraph>
+                  </div>
+                  <Button
+                    type="primary"
+                    ghost
+                    block
+                    icon={<RightOutlined />}
+                    style={{ borderRadius: 6, fontWeight: 600 }}
+                    onClick={() => setActiveTab('outgoing')}
+                  >
+                    {bookingsLoaded ? `Gérer mes réservations (${outgoingBookings.length})` : 'Gérer mes réservations'}
+                  </Button>
+                </Card>
+              </Col>
+
+              <Col xs={24} sm={12} md={isAdmin ? 6 : 8}>
+                <Card
+                  hoverable
+                  style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
+                  bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10B981' }}>
+                          <WalletOutlined style={{ fontSize: 18 }} />
+                        </div>
+                        <Text strong style={{ fontSize: 15, color: '#111827' }}>Portefeuille</Text>
+                      </div>
+                      {transactionsLoaded && (
+                        <Tag color="green" style={{ borderRadius: 6 }}>{transactions.length} mouvement{transactions.length > 1 ? 's' : ''}</Tag>
+                      )}
+                    </div>
+                    <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
+                      Visualisez votre solde en temps réel et l'historique complet de vos heures.
+                    </Paragraph>
+                  </div>
+                  <Button
+                    type="primary"
+                    ghost
+                    block
+                    icon={<RightOutlined />}
+                    style={{ borderRadius: 6, fontWeight: 600 }}
+                    onClick={() => setActiveTab('wallet')}
+                  >
+                    {transactionsLoaded ? `Ouvrir le portefeuille (${transactions.length})` : 'Ouvrir le portefeuille'}
+                  </Button>
+                </Card>
+              </Col>
+
+              {isAdmin && (
+                <Col xs={24} sm={12} md={6}>
+                  <Card
+                    hoverable
+                    style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
+                    bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(124, 58, 237, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#7C3AED' }}>
+                            <TeamOutlined style={{ fontSize: 18 }} />
+                          </div>
+                          <Text strong style={{ fontSize: 15, color: '#111827' }}>Utilisateurs</Text>
+                        </div>
+                        <Tag color="purple" style={{ borderRadius: 6 }}>{adminUsers.length} membres</Tag>
+                      </div>
+                      <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
+                        Modérez les membres, gérez les soldes d'heures et attribuez les rôles.
+                      </Paragraph>
+                    </div>
+                    <Button
+                      type="primary"
+                      ghost
+                      block
+                      icon={<RightOutlined />}
+                      style={{ borderRadius: 6, fontWeight: 600, color: '#7C3AED', borderColor: '#7C3AED' }}
+                      onClick={() => setActiveTab('admin')}
+                    >
+                      Espace administration ({adminUsers.length})
+                    </Button>
+                  </Card>
+                </Col>
+              )}
+            </Row>
+
+            {/* SECTION UTILISATEURS POUR L'ADMINISTRATEUR DANS LA VUE D'ENSEMBLE */}
+            {isAdmin && (
+              <Card
+                title={
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <TeamOutlined style={{ color: '#7C3AED', fontSize: 18 }} />
+                    <span style={{ fontWeight: 700, color: '#111827' }}>
+                      Gestion et modération des utilisateurs ({adminUsers.length})
+                    </span>
+                  </div>
+                }
+                extra={
+                  <Space>
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={() => loadAdminData()}
+                      loading={adminUsersLoading || adminStatsLoading}
+                      style={{ borderRadius: 6 }}
+                    >
+                      Actualiser
+                    </Button>
+                    <Button
+                      type="primary"
+                      style={{ background: COLORS.primary, borderRadius: 6 }}
+                      onClick={() => setActiveTab('admin')}
+                    >
+                      Vue administration complète
+                    </Button>
+                  </Space>
+                }
+                style={{ borderRadius: 8, border: '1px solid #E5E7EB', marginBottom: 24 }}
+              >
+                {/* BARRE DE RECHERCHE ET FILTRES RAPIDES */}
+                <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+                  <Col xs={24} sm={12} md={12}>
+                    <Input
+                      placeholder="Rechercher par nom, email ou ville..."
+                      prefix={<SearchOutlined style={{ color: '#9CA3AF' }} />}
+                      allowClear
+                      value={adminSearch}
+                      onChange={(e) => {
+                        setAdminSearch(e.target.value);
+                        loadAdminData({ q: e.target.value });
+                      }}
+                      style={{ borderRadius: 6 }}
+                    />
+                  </Col>
+
+                  <Col xs={12} sm={6} md={6}>
+                    <Select
+                      value={adminRoleFilter}
+                      onChange={(val) => {
+                        setAdminRoleFilter(val);
+                        loadAdminData({ role: val });
+                      }}
+                      style={{ width: '100%', borderRadius: 6 }}
+                      options={[
+                        { value: 'all', label: 'Tous les rôles' },
+                        { value: 'user', label: 'Membres uniquement' },
+                        { value: 'admin', label: 'Administrateurs uniquement' },
+                      ]}
+                    />
+                  </Col>
+
+                  <Col xs={12} sm={6} md={6}>
+                    <Select
+                      value={adminStatusFilter}
+                      onChange={(val) => {
+                        setAdminStatusFilter(val);
+                        loadAdminData({ status: val });
+                      }}
+                      style={{ width: '100%', borderRadius: 6 }}
+                      options={[
+                        { value: 'all', label: 'Tous les statuts' },
+                        { value: 'active', label: 'Comptes actifs' },
+                        { value: 'suspended', label: 'Comptes suspendus' },
+                      ]}
+                    />
+                  </Col>
+                </Row>
+
+                {/* TABLEAU DES UTILISATEURS DANS LA VUE D'ENSEMBLE */}
+                <Table
+                  dataSource={adminUsers}
+                  columns={adminUserColumns}
+                  rowKey="_id"
+                  loading={adminUsersLoading}
+                  pagination={{ pageSize: 5, showTotal: (t) => `${t} utilisateurs enregistrés` }}
+                  locale={{ emptyText: <Empty description="Aucun utilisateur correspondant aux critères" /> }}
+                />
+              </Card>
+            )}
+
+            {/* SI LES DEMANDES ONT DÉJÀ ÉTÉ CHARGÉES, APERÇU RAPIDE */}
+            {bookingsLoaded && incomingBookings.length > 0 && (
+              <Card
+                title={<span style={{ fontWeight: 700, color: '#111827' }}>Demandes reçues récentes</span>}
+                extra={
+                  <Button type="link" onClick={() => setActiveTab('incoming')}>
+                    Voir tout ({incomingBookings.length})
+                  </Button>
+                }
+                style={{ borderRadius: 8, border: '1px solid #E5E7EB', marginBottom: 24 }}
+              >
+                <Table
+                  dataSource={incomingBookings.slice(0, 4)}
+                  columns={incomingColumns}
+                  rowKey="_id"
+                  loading={bookingsLoading}
+                  pagination={false}
+                  locale={{ emptyText: <Empty description="Aucune demande de service reçue" /> }}
+                />
+              </Card>
+            )}
+
+            {/* SI LES TRANSACTIONS ONT DÉJÀ ÉTÉ CHARGÉES, APERÇU RAPIDE */}
+            {transactionsLoaded && transactions.length > 0 && (
+              <Card
+                title={<span style={{ fontWeight: 700, color: '#111827' }}>Dernières transactions de crédits</span>}
+                extra={
+                  <Button type="link" onClick={() => setActiveTab('wallet')}>
+                    Voir l'historique ({transactions.length})
+                  </Button>
+                }
+                style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}
+              >
+                <Table
+                  dataSource={transactions.slice(0, 4)}
+                  columns={transactionColumns}
+                  rowKey="_id"
+                  loading={transactionsLoading}
+                  pagination={false}
+                  locale={{ emptyText: <Empty description="Aucune transaction pour l'instant" /> }}
+                />
+              </Card>
+            )}
           </div>
         )}
 
@@ -762,7 +1421,7 @@ export default function Dashboard() {
               dataSource={incomingBookings}
               columns={incomingColumns}
               rowKey="_id"
-              loading={loading}
+              loading={bookingsLoading}
               pagination={{ pageSize: 8 }}
               locale={{ emptyText: <Empty description="Aucune demande de réservation reçue" /> }}
             />
@@ -776,7 +1435,7 @@ export default function Dashboard() {
               dataSource={outgoingBookings}
               columns={outgoingColumns}
               rowKey="_id"
-              loading={loading}
+              loading={bookingsLoading}
               pagination={{ pageSize: 8 }}
               locale={{ emptyText: <Empty description="Aucune réservation envoyée" /> }}
             />
@@ -785,41 +1444,219 @@ export default function Dashboard() {
 
         {/* VUE PORTEFEUILLE */}
         {activeTab === 'wallet' && (
-          <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
-            <Table
-              dataSource={transactions}
-              columns={transactionColumns}
-              rowKey="_id"
-              loading={loading}
-              pagination={{ pageSize: 10 }}
-              locale={{ emptyText: <Empty description="Aucune transaction trouvée" /> }}
-            />
-          </Card>
+          <div>
+            {/* SOLDE EN SAFRAN + TOTAUX */}
+            <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+              <Col xs={24} md={10}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB', background: '#FFFFFF' }} bodyStyle={{ padding: 20 }}>
+                  <Text type="secondary" style={{ fontSize: 12, fontWeight: 600, textTransform: 'uppercase' }}>
+                    Solde disponible
+                  </Text>
+                  <div style={{ marginTop: 6, marginBottom: 6, display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                    <span style={{ fontSize: 44, fontWeight: 900, color: COLORS.accent, lineHeight: 1 }}>
+                      {user?.credits ?? 0}
+                    </span>
+                    <span style={{ fontSize: 20, fontWeight: 800, color: COLORS.accent }}>
+                      heures
+                    </span>
+                  </div>
+                  <div style={{ color: '#6B7280', fontSize: 12 }}>
+                    Découvert solidaire autorisé : <strong>-3h</strong>
+                  </div>
+                </Card>
+              </Col>
+
+              <Col xs={24} sm={12} md={7}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB', borderTop: '4px solid #10B981', height: '100%' }}>
+                  <Statistic
+                    title={<span style={{ fontWeight: 600, color: '#374151' }}>Heures reçues (Gagnées)</span>}
+                    value={totalEarned}
+                    suffix="h"
+                    valueStyle={{ color: '#10B981', fontWeight: 800 }}
+                    prefix={<ArrowDownOutlined />}
+                  />
+                  <Text type="secondary" style={{ fontSize: 12 }}>Total des prestations données</Text>
+                </Card>
+              </Col>
+
+              <Col xs={24} sm={12} md={7}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB', borderTop: '4px solid #EF4444', height: '100%' }}>
+                  <Statistic
+                    title={<span style={{ fontWeight: 600, color: '#374151' }}>Heures données (Dépensées)</span>}
+                    value={totalSpent}
+                    suffix="h"
+                    valueStyle={{ color: '#EF4444', fontWeight: 800 }}
+                    prefix={<ArrowUpOutlined />}
+                  />
+                  <Text type="secondary" style={{ fontSize: 12 }}>Total des services reçus</Text>
+                </Card>
+              </Col>
+            </Row>
+
+            <Card
+              title={<span style={{ fontWeight: 700, color: '#111827' }}>Historique des mouvements de crédits ({transactions.length})</span>}
+              style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}
+            >
+              <Table
+                dataSource={transactions}
+                columns={transactionColumns}
+                rowKey="_id"
+                loading={transactionsLoading}
+                pagination={{ pageSize: 10 }}
+                locale={{ emptyText: <Empty description="Aucune transaction trouvée" /> }}
+              />
+            </Card>
+          </div>
         )}
 
         {/* VUE ADMINISTRATION */}
         {activeTab === 'admin' && isAdmin && (
-          <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
-            <Title level={4}>Administration de la plateforme Twiza</Title>
-            <Paragraph type="secondary">
-              Contrôles du système de banque de temps et surveillance des transactions MongoDB.
-            </Paragraph>
-            <Row gutter={[16, 16]}>
-              <Col xs={24} md={12}>
-                <Card type="inner" title="Intégrité du Replica Set & Transactions" style={{ borderRadius: 6 }}>
-                  <p>✅ <strong>Replica Set rs0</strong> : Opérationnel</p>
-                  <p>✅ <strong>Garantie ACID</strong> : Aucune altération sans transaction validée</p>
-                  <p>✅ <strong>Règle de découvert</strong> : Limite stricte à -3.0 heures</p>
+          <div>
+            {/* 4 STATS CARDS GLOBALES DE LA PLATEFORME */}
+            <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+              <Col xs={24} sm={12} lg={6}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
+                  <Statistic
+                    title="Membres de la communauté"
+                    value={adminStats?.users?.total ?? adminUsers.length}
+                    valueStyle={{ color: COLORS.primary, fontWeight: 800 }}
+                    prefix={<TeamOutlined />}
+                  />
+                  <div style={{ marginTop: 4, display: 'flex', gap: 8, fontSize: 11, color: '#6B7280' }}>
+                    <span style={{ color: '#10B981', fontWeight: 600 }}>● {adminStats?.users?.active ?? 0} actifs</span>
+                    {(adminStats?.users?.suspended ?? 0) > 0 && (
+                      <span style={{ color: '#EF4444', fontWeight: 600 }}>● {adminStats?.users?.suspended} suspendus</span>
+                    )}
+                  </div>
                 </Card>
               </Col>
-              <Col xs={24} md={12}>
-                <Card type="inner" title="Volumes de la plateforme" style={{ borderRadius: 6 }}>
-                  <p>• Total des transactions : <strong>{transactions.length}</strong></p>
-                  <p>• Total des réservations : <strong>{bookings.length}</strong></p>
+
+              <Col xs={24} sm={12} lg={6}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
+                  <Statistic
+                    title="Réservations de services"
+                    value={adminStats?.bookings?.total ?? bookings.length}
+                    valueStyle={{ color: '#F59E0B', fontWeight: 800 }}
+                    prefix={<CalendarOutlined />}
+                  />
+                  <div style={{ marginTop: 4, display: 'flex', gap: 8, fontSize: 11, color: '#6B7280' }}>
+                    <span style={{ color: '#10B981', fontWeight: 600 }}>● {adminStats?.bookings?.completed ?? 0} terminées</span>
+                    <span style={{ color: '#F59E0B', fontWeight: 600 }}>● {adminStats?.bookings?.pending ?? 0} en attente</span>
+                  </div>
+                </Card>
+              </Col>
+
+              <Col xs={24} sm={12} lg={6}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
+                  <Statistic
+                    title="Volume de temps échangé"
+                    value={adminStats?.transactions?.totalHoursExchanged ?? 0}
+                    suffix="h"
+                    valueStyle={{ color: '#10B981', fontWeight: 800 }}
+                    prefix={<CheckCircleOutlined />}
+                  />
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    {adminStats?.transactions?.total ?? transactions.length} transferts atomiques ACID
+                  </Text>
+                </Card>
+              </Col>
+
+              <Col xs={24} sm={12} lg={6}>
+                <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
+                  <Statistic
+                    title="Masse de crédits totale"
+                    value={adminStats?.transactions?.totalCreditsInCirculation ?? 0}
+                    suffix="h"
+                    valueStyle={{ color: COLORS.accent, fontWeight: 800 }}
+                    prefix={<DollarCircleOutlined />}
+                  />
+                  <Text type="secondary" style={{ fontSize: 11 }}>Crédits de temps en circulation</Text>
                 </Card>
               </Col>
             </Row>
-          </Card>
+
+            {/* GESTION ET MODÉRATION DES UTILISATEURS */}
+            <Card
+              title={
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <SafetyCertificateOutlined style={{ color: COLORS.primary, fontSize: 18 }} />
+                  <span style={{ fontWeight: 700, color: '#111827' }}>
+                    Gestion des utilisateurs & modération ({adminUsers.length})
+                  </span>
+                </div>
+              }
+              extra={
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => loadAdminData()}
+                  loading={adminUsersLoading || adminStatsLoading}
+                  style={{ borderRadius: 6 }}
+                >
+                  Actualiser la liste
+                </Button>
+              }
+              style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}
+            >
+              {/* BARRE DE FILTRES ET RECHERCHE */}
+              <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+                <Col xs={24} sm={12} md={10}>
+                  <Input
+                    placeholder="Rechercher par nom, email ou ville..."
+                    prefix={<SearchOutlined style={{ color: '#9CA3AF' }} />}
+                    allowClear
+                    value={adminSearch}
+                    onChange={(e) => {
+                      setAdminSearch(e.target.value);
+                      loadAdminData({ q: e.target.value });
+                    }}
+                    style={{ borderRadius: 6 }}
+                  />
+                </Col>
+
+                <Col xs={12} sm={6} md={7}>
+                  <Select
+                    value={adminRoleFilter}
+                    onChange={(val) => {
+                      setAdminRoleFilter(val);
+                      loadAdminData({ role: val });
+                    }}
+                    style={{ width: '100%', borderRadius: 6 }}
+                    options={[
+                      { value: 'all', label: 'Tous les rôles' },
+                      { value: 'user', label: 'Membres uniquement' },
+                      { value: 'admin', label: 'Administrateurs uniquement' },
+                    ]}
+                  />
+                </Col>
+
+                <Col xs={12} sm={6} md={7}>
+                  <Select
+                    value={adminStatusFilter}
+                    onChange={(val) => {
+                      setAdminStatusFilter(val);
+                      loadAdminData({ status: val });
+                    }}
+                    style={{ width: '100%', borderRadius: 6 }}
+                    options={[
+                      { value: 'all', label: 'Tous les statuts' },
+                      { value: 'active', label: 'Comptes actifs' },
+                      { value: 'suspended', label: 'Comptes suspendus' },
+                    ]}
+                  />
+                </Col>
+              </Row>
+
+              {/* TABLEAU DES UTILISATEURS */}
+              <Table
+                dataSource={adminUsers}
+                columns={adminUserColumns}
+                rowKey="_id"
+                loading={adminUsersLoading}
+                pagination={{ pageSize: 8, showTotal: (t) => `${t} utilisateurs enregistrés` }}
+                locale={{ emptyText: <Empty description="Aucun utilisateur correspondant aux critères" /> }}
+              />
+            </Card>
+          </div>
         )}
       </main>
 
@@ -827,8 +1664,76 @@ export default function Dashboard() {
       <CreateBookingModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        onSuccess={loadData}
+        onSuccess={() => {
+          loadUser();
+          if (bookingsLoaded) loadBookings();
+        }}
       />
+
+      {/* MODAL AJUSTEMENT DES CRÉDITS UTILISATEUR */}
+      <Modal
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <DollarCircleOutlined style={{ color: COLORS.accent, fontSize: 18 }} />
+            <span>Ajuster les crédits de {selectedUserForCredit?.name}</span>
+          </div>
+        }
+        open={creditModalOpen}
+        onOk={handleSaveCredits}
+        onCancel={() => {
+          setCreditModalOpen(false);
+          setSelectedUserForCredit(null);
+        }}
+        confirmLoading={creditSaving}
+        okText="Enregistrer le solde"
+        cancelText="Annuler"
+        okButtonProps={{ style: { background: COLORS.primary, borderRadius: 6 } }}
+        cancelButtonProps={{ style: { borderRadius: 6 } }}
+      >
+        <div style={{ paddingTop: 12, paddingBottom: 12 }}>
+          <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
+            Modifiez directement le solde d'heures du compte membre. Conformément aux règles de Twiza, le solde ne peut pas descendre sous <strong>-3.0 heures</strong> (découvert solidaire).
+          </Paragraph>
+
+          <div
+            style={{
+              background: '#F9FAFB',
+              border: '1px solid #E5E7EB',
+              borderRadius: 6,
+              padding: '12px 14px',
+              marginBottom: 16,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
+            <span style={{ fontSize: 13, color: '#4B5563' }}>Solde actuel :</span>
+            <span style={{ fontWeight: 800, fontSize: 16, color: (selectedUserForCredit?.credits ?? 0) < 0 ? '#EF4444' : COLORS.accent }}>
+              {selectedUserForCredit?.credits ?? 0} heures
+            </span>
+          </div>
+
+          <label style={{ display: 'block', fontWeight: 600, fontSize: 13, marginBottom: 6, color: '#111827' }}>
+            Nouveau solde (en heures) :
+          </label>
+          <InputNumber
+            min={-3}
+            step={0.5}
+            value={newCreditValue}
+            onChange={(val) => setNewCreditValue(val)}
+            style={{ width: '100%', borderRadius: 6, height: 40, lineHeight: '38px', fontSize: 15 }}
+            addonAfter="heures"
+          />
+
+          <div style={{ marginTop: 10, fontSize: 12, color: '#6B7280' }}>
+            Différence appliquée :{' '}
+            <strong style={{ color: (newCreditValue - (selectedUserForCredit?.credits ?? 0)) >= 0 ? '#10B981' : '#EF4444' }}>
+              {(newCreditValue - (selectedUserForCredit?.credits ?? 0)) >= 0 ? '+' : ''}
+              {Number((newCreditValue - (selectedUserForCredit?.credits ?? 0)).toFixed(1))} h
+            </strong>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

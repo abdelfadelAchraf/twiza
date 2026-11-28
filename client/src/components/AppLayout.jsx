@@ -22,12 +22,14 @@ export default function AppLayout() {
   const userMenu = {
     items: [
       { key: 'dashboard', icon: <DashboardOutlined />, label: 'Tableau de bord' },
+      { key: 'wallet', icon: <ClockCircleOutlined />, label: 'Mon portefeuille' },
       { key: 'profile', icon: <UserOutlined />, label: 'Mon profil' },
       { type: 'divider' },
       { key: 'logout', icon: <LogoutOutlined />, label: 'Déconnexion', danger: true },
     ],
     onClick: ({ key }) => {
       if (key === 'dashboard') navigate('/dashboard');
+      if (key === 'wallet') navigate('/wallet');
       if (key === 'profile') navigate('/profile');
       if (key === 'logout') {
         logout();
@@ -117,17 +119,30 @@ export default function AppLayout() {
               Accueil
             </Link>
             {user && (
-              <Link
-                to="/dashboard"
-                style={{
-                  color: location.pathname === '/dashboard' ? COLORS.primary : '#4B5563',
-                  textDecoration: 'none',
-                  fontSize: 14,
-                  fontWeight: location.pathname === '/dashboard' ? 700 : 500,
-                }}
-              >
-                Tableau de bord
-              </Link>
+              <>
+                <Link
+                  to="/dashboard"
+                  style={{
+                    color: location.pathname === '/dashboard' ? COLORS.primary : '#4B5563',
+                    textDecoration: 'none',
+                    fontSize: 14,
+                    fontWeight: location.pathname === '/dashboard' ? 700 : 500,
+                  }}
+                >
+                  Tableau de bord
+                </Link>
+                <Link
+                  to="/wallet"
+                  style={{
+                    color: location.pathname === '/wallet' ? COLORS.primary : '#4B5563',
+                    textDecoration: 'none',
+                    fontSize: 14,
+                    fontWeight: location.pathname === '/wallet' ? 700 : 500,
+                  }}
+                >
+                  Portefeuille
+                </Link>
+              </>
             )}
             <Link
               to={user ? '/profile' : '/login'}
@@ -152,7 +167,8 @@ export default function AppLayout() {
                   <SafetyCertificateOutlined /> Admin
                 </Tag>
               )}
-              <div
+              <Link
+                to="/wallet"
                 style={{
                   background: 'rgba(43, 63, 163, 0.08)',
                   color: COLORS.primary,
@@ -164,10 +180,11 @@ export default function AppLayout() {
                   alignItems: 'center',
                   gap: 6,
                   border: '1px solid rgba(43, 63, 163, 0.15)',
+                  textDecoration: 'none',
                 }}
               >
                 <ClockCircleOutlined /> {user.credits}h
-              </div>
+              </Link>
 
               <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
                 <Button

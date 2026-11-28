@@ -7,6 +7,7 @@ import Register from './pages/Register';
 import Profile from './pages/Profile';
 import PublicProfile from './pages/PublicProfile';
 import Dashboard from './pages/Dashboard';
+import Wallet from './pages/Wallet';
 import NotFound from './pages/NotFound';
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
         <Route path="/register" element={<GuestRoute><Register /></GuestRoute>} />
         <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
+        <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
         <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
         <Route path="/users/:id" element={<PrivateRoute><PublicProfile /></PrivateRoute>} />
         <Route path="*" element={<NotFound />} />
