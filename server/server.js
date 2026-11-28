@@ -13,6 +13,7 @@ import userRoutes from './routes/userRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
 import transactionRoutes from './routes/transactionRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import skillRoutes from './routes/skillRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
 import { seedUsers } from './seed/seedUsers.js';
 
@@ -30,6 +31,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/skills', skillRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
