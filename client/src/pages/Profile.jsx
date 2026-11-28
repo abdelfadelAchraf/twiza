@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { App as AntApp, Avatar, Button, Card, Col, Divider, Form, Input, Rate, Row, Statistic, Typography } from 'antd';
-import { ClockCircleOutlined, EnvironmentOutlined } from '@ant-design/icons';
+import { Avatar, Button, Card, Col, Divider, Form, Input, Rate, Row, Statistic, Typography, Tag, message } from 'antd';
+import { ClockCircleOutlined, EnvironmentOutlined, UserOutlined, MailOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext';
 import { updateMyProfile } from '../services/userService';
 import { getErrorMessage } from '../services/api';
@@ -22,7 +22,6 @@ const formatMemberSince = (date) =>
 
 export default function Profile() {
   const { user, setUser } = useAuth();
-  const { message } = AntApp.useApp();
   const [saving, setSaving] = useState(false);
 
   const onFinish = async (values) => {
@@ -30,7 +29,7 @@ export default function Profile() {
     try {
       const updated = await updateMyProfile(values);
       setUser(updated);
-      message.success('Profil mis à jour');
+      message.success('Votre profil a été mis à jour avec succès');
     } catch (error) {
       message.error(getErrorMessage(error));
     } finally {
@@ -38,87 +37,141 @@ export default function Profile() {
     }
   };
 
+  const isAdmin = user?.role === 'admin';
+
   return (
-    <Row gutter={[24, 24]}>
-      <Col xs={24} md={9}>
-        <Card style={{ textAlign: 'center' }}>
-          <Avatar size={96} style={{ background: COLORS.primary, fontSize: 36 }}>
-            {getInitials(user.name)}
-          </Avatar>
-          <Title level={3} style={{ marginBottom: 0 }}>
-            {user.name}
-          </Title>
-          <Text type="secondary">{user.email}</Text>
-
-          {user.city && (
-            <div style={{ marginTop: 8 }}>
-              <EnvironmentOutlined /> {user.city}
-            </div>
-          )}
-
-          <Divider />
-
-          <Statistic
-            title="Solde de crédits-temps"
-            value={user.credits}
-            suffix="h"
-            prefix={<ClockCircleOutlined />}
-            valueStyle={{ color: COLORS.accent, fontWeight: 600 }}
-          />
-
-          <Divider />
-
-          <Rate disabled allowHalf value={user.averageRating} />
-          <div>
-            <Text type="secondary">
-              {user.ratingCount > 0 ? `${user.ratingCount} avis` : "Pas encore d'avis"}
-            </Text>
-          </div>
-
-          <Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0 }}>
-            Membre depuis {formatMemberSince(user.createdAt)}
-          </Paragraph>
-        </Card>
-      </Col>
-
-      <Col xs={24} md={15}>
-        <Card title="Modifier mon profil">
-          <Form
-            layout="vertical"
-            requiredMark={false}
-            onFinish={onFinish}
-            initialValues={{ name: user.name, city: user.city, bio: user.bio }}
+    <div style={{ maxWidth: 1040, margin: '20px auto 40px' }}>
+      <Row gutter={[24, 24]}>
+        {/* CARTE PROFIL RÉSUMÉ */}
+        <Col xs={24} md={9}>
+          <Card
+            style={{
+              textAlign: 'center',
+              borderRadius: 20,
+              boxShadow: '0 4px 20px rgba(0, 0, 0, 0.05)',
+              border: '1px solid #E5E7EB',
+            }}
           >
-            <Form.Item
-              name="name"
-              label="Nom complet"
-              rules={[
-                { required: true, message: 'Le nom est obligatoire' },
-                { min: 2, message: 'Au moins 2 caractères' },
-              ]}
+            <Avatar
+              size={96}
+              style={{
+                backgroundColor: COLORS.accent,
+                color: COLORS.text,
+                fontSize: 34,
+                fontWeight: 800,
+                boxShadow: '0 8px 24px rgba(230, 168, 23, 0.25)',
+              }}
             >
-              <Input />
-            </Form.Item>
+              {getInitials(user?.name)}
+            </Avatar>
 
-            <Form.Item name="city" label="Ville">
-              <Input />
-            </Form.Item>
+            <Title level={3} style={{ marginTop: 14, marginBottom: 4 }}>
+              {user?.name}
+            </Title>
+            <Text type="secondary" style={{ fontSize: 13 }}>{user?.email}</Text>
 
-            <Form.Item name="bio" label="Présentation">
-              <Input.TextArea
-                rows={4}
-                maxLength={500}
-                showCount
-                placeholder="Parlez de vous, de vos compétences et de ce que vous aimeriez apprendre"
-              />
-            </Form.Item>
+            <div style={{ marginTop: 8 }}>
+              <Tag color={isAdmin ? 'gold' : 'blue'} style={{ borderRadius: 12 }}>
+                {isAdmin ? <><SafetyCertificateOutlined /> Administrateur</> : 'Membre solidaire'}
+              </Tag>
+              {user?.city && (
+                <Tag style={{ borderRadius: 12 }}>
+                  <EnvironmentOutlined /> {user.city}
+                </Tag>
+              )}
+            </div>
 
-            <Button type="primary" htmlType="submit" loading={saving}>
-              Enregistrer
-            </Button>
-          </Form>
-        </Card>
-      </Col>
-    </Row>
+            <Divider style={{ margin: '18px 0' }} />
+
+            <Statistic
+              title="Solde de crédits-temps"
+              value={user?.credits ?? 0}
+              suffix="h"
+              prefix={<ClockCircleOutlined />}
+              valueStyle={{
+                color: (user?.credits ?? 0) < 0 ? '#EF4444' : COLORS.accent,
+                fontWeight: 800,
+                fontSize: 28,
+              }}
+            />
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              Découvert permis jusqu'à -3h
+            </Text>
+
+            <Divider style={{ margin: '18px 0' }} />
+
+            <Rate disabled allowHalf value={user?.averageRating || 5} />
+            <div style={{ marginTop: 4 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {user?.ratingCount > 0 ? `${user.ratingCount} avis reçus` : 'Nouveau membre (5.0)'}
+              </Text>
+            </div>
+
+            <Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0, fontSize: 12 }}>
+              Membre de Twiza depuis {formatMemberSince(user?.createdAt || new Date())}
+            </Paragraph>
+          </Card>
+        </Col>
+
+        {/* FORMULAIRE MODIFICATION */}
+        <Col xs={24} md={15}>
+          <Card
+            title={<span style={{ fontWeight: 700, color: COLORS.primary }}>Modifier mes informations</span>}
+            style={{
+              borderRadius: 20,
+              boxShadow: '0 4px 20px rgba(0, 0, 0, 0.05)',
+              border: '1px solid #E5E7EB',
+            }}
+          >
+            <Form
+              layout="vertical"
+              requiredMark={false}
+              onFinish={onFinish}
+              initialValues={{ name: user?.name, city: user?.city, bio: user?.bio }}
+              size="large"
+            >
+              <Form.Item
+                name="name"
+                label="Nom complet"
+                rules={[
+                  { required: true, message: 'Le nom est obligatoire' },
+                  { min: 2, message: 'Au moins 2 caractères' },
+                ]}
+              >
+                <Input prefix={<UserOutlined style={{ color: '#9CA3AF' }} />} style={{ borderRadius: 10 }} />
+              </Form.Item>
+
+              <Form.Item name="city" label="Ville">
+                <Input prefix={<EnvironmentOutlined style={{ color: '#9CA3AF' }} />} style={{ borderRadius: 10 }} />
+              </Form.Item>
+
+              <Form.Item name="bio" label="Présentation & compétences">
+                <Input.TextArea
+                  rows={4}
+                  maxLength={500}
+                  showCount
+                  placeholder="Décrivez vos compétences, ce que vous pouvez enseigner ou dépanner..."
+                  style={{ borderRadius: 10 }}
+                />
+              </Form.Item>
+
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={saving}
+                style={{
+                  height: 42,
+                  borderRadius: 10,
+                  fontWeight: 600,
+                  padding: '0 24px',
+                }}
+              >
+                Enregistrer les modifications
+              </Button>
+            </Form>
+          </Card>
+        </Col>
+      </Row>
+    </div>
   );
 }
