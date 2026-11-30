@@ -132,6 +132,17 @@ export default function AppLayout() {
                   Tableau de bord
                 </Link>
                 <Link
+                  to="/skills"
+                  style={{
+                    color: location.pathname.startsWith('/skills') ? COLORS.primary : '#4B5563',
+                    textDecoration: 'none',
+                    fontSize: 14,
+                    fontWeight: location.pathname.startsWith('/skills') ? 700 : 500,
+                  }}
+                >
+                  Annonces
+                </Link>
+                <Link
                   to="/wallet"
                   style={{
                     color: location.pathname === '/wallet' ? COLORS.primary : '#4B5563',

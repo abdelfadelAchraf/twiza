@@ -9,6 +9,10 @@ import PublicProfile from './pages/PublicProfile';
 import Dashboard from './pages/Dashboard';
 import Wallet from './pages/Wallet';
 import NotFound from './pages/NotFound';
+import Skills from './pages/Skills';
+import SkillDetail from './pages/SkillDetail';
+import CreateSkill from './pages/CreateSkill';
+import EditSkill from './pages/EditSkill';
 
 export default function App() {
   return (
@@ -21,6 +25,10 @@ export default function App() {
         <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
         <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
         <Route path="/users/:id" element={<PrivateRoute><PublicProfile /></PrivateRoute>} />
+        <Route path="/skills" element={<Skills />} />
+        <Route path="/skills/create" element={<PrivateRoute><CreateSkill /></PrivateRoute>} />
+        <Route path="/skills/:id" element={<SkillDetail />} />
+        <Route path="/skills/:id/edit" element={<PrivateRoute><EditSkill /></PrivateRoute>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
