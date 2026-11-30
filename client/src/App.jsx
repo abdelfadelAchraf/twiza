@@ -13,18 +13,20 @@ import Skills from './pages/Skills';
 import SkillDetail from './pages/SkillDetail';
 import CreateSkill from './pages/CreateSkill';
 import EditSkill from './pages/EditSkill';
+import About from './pages/About';
 
 export default function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<Home />} />
+        <Route path="/about" element={<About />} />
         <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
         <Route path="/register" element={<GuestRoute><Register /></GuestRoute>} />
         <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
         <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
         <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
-        <Route path="/users/:id" element={<PrivateRoute><PublicProfile /></PrivateRoute>} />
+        <Route path="/users/:id" element={<PublicProfile />} />
         <Route path="/skills" element={<Skills />} />
         <Route path="/skills/create" element={<PrivateRoute><CreateSkill /></PrivateRoute>} />
         <Route path="/skills/:id" element={<SkillDetail />} />

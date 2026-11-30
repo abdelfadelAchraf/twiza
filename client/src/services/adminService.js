@@ -17,3 +17,6 @@ export const updateUserCreditsRequest = (id, credits) =>
 
 export const deleteUserRequest = (id) =>
   api.delete(`/admin/users/${id}`).then((res) => res.data);
+
+export const deleteAdminSkillRequest = (id) =>
+  api.delete(`/admin/skills/${id}`).then((res) => res.data);

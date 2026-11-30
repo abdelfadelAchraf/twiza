@@ -3,6 +3,7 @@ import Booking from '../models/Booking.js';
 import User from '../models/User.js';
 import Transaction from '../models/Transaction.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import { createNotification } from '../utils/notify.js';
 
 // POST /api/bookings
 export const createBooking = asyncHandler(async (req, res) => {
@@ -56,6 +57,14 @@ export const createBooking = asyncHandler(async (req, res) => {
     duration: dur,
     message: message || '',
     status: 'pending',
+  });
+
+  // Notification au prestataire
+  createNotification({
+    recipient: provider,
+    type: 'booking_created',
+    message: `${requester.name} vous demande ${dur}h de service`,
+    link: '/dashboard/demandes',
   });
 
   res.status(201).json(booking);
@@ -158,6 +167,14 @@ export const acceptBooking = asyncHandler(async (req, res) => {
   booking.status = 'accepted';
   const updatedBooking = await booking.save();
 
+  // Notification au demandeur
+  createNotification({
+    recipient: booking.requester,
+    type: 'booking_accepted',
+    message: `Votre réservation a été acceptée`,
+    link: '/dashboard/reservations',
+  });
+
   res.json(updatedBooking);
 });
 
@@ -182,6 +199,14 @@ export const refuseBooking = asyncHandler(async (req, res) => {
 
   booking.status = 'refused';
   const updatedBooking = await booking.save();
+
+  // Notification au demandeur
+  createNotification({
+    recipient: booking.requester,
+    type: 'booking_refused',
+    message: `Votre demande de réservation a été refusée`,
+    link: '/dashboard/reservations',
+  });
 
   res.json(updatedBooking);
 });
@@ -218,6 +243,14 @@ export const cancelBooking = asyncHandler(async (req, res) => {
 
   booking.status = 'cancelled';
   const updatedBooking = await booking.save();
+
+  const otherUserId = isRequester ? booking.provider : booking.requester;
+  createNotification({
+    recipient: otherUserId,
+    type: 'booking_cancelled',
+    message: `Une réservation a été annulée`,
+    link: isRequester ? '/dashboard/demandes' : '/dashboard/reservations',
+  });
 
   res.json(updatedBooking);
 });
@@ -331,6 +364,20 @@ export const completeBooking = asyncHandler(async (req, res) => {
   } finally {
     await session.endSession();
   }
+
+  // Notifications après succès de la clôture
+  createNotification({
+    recipient: finishedBooking.provider,
+    type: 'booking_completed',
+    message: `Réservation terminée ! Vous avez reçu ${finishedBooking.duration} crédit(s)-temps`,
+    link: '/dashboard/portefeuille',
+  });
+  createNotification({
+    recipient: finishedBooking.requester,
+    type: 'booking_completed',
+    message: `Service terminé ! N'hésitez pas à laisser un avis`,
+    link: '/dashboard/reservations',
+  });
 
   res.json({
     message: 'Réservation clôturée et crédits transférés avec succès',

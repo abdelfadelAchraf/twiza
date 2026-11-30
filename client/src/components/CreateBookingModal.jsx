@@ -7,7 +7,7 @@ import { COLORS } from '../theme';
 
 const { Text } = Typography;
 
-export default function CreateBookingModal({ open, onClose, onSuccess, initialProvider = null }) {
+export default function CreateBookingModal({ open, onClose, onSuccess, initialProvider = null, initialSkill = null }) {
   const { user } = useAuth();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
@@ -27,6 +27,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
     try {
       await createBookingRequest({
         provider: initialProvider?._id || values.providerId,
+        skill: initialSkill?._id || undefined,
         date: values.date.toISOString(),
         duration: values.duration,
         message: values.message,
@@ -76,8 +77,16 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
       >
         {initialProvider ? (
           <div style={{ marginBottom: 16, padding: '10px 14px', background: COLORS.background, borderRadius: 8 }}>
-            <Text type="secondary">Prestataire sélectionné : </Text>
-            <Text strong>{initialProvider.name}</Text> {initialProvider.city && `(${initialProvider.city})`}
+            <div>
+              <Text type="secondary">Prestataire sélectionné : </Text>
+              <Text strong>{initialProvider.name}</Text> {initialProvider.city && `(${initialProvider.city})`}
+            </div>
+            {initialSkill && (
+              <div style={{ marginTop: 4 }}>
+                <Text type="secondary">Service concerné : </Text>
+                <Text strong style={{ color: COLORS.primary }}>{initialSkill.title}</Text>
+              </div>
+            )}
           </div>
         ) : (
           <Form.Item
