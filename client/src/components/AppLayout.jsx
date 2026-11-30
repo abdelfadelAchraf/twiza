@@ -8,6 +8,7 @@ import {
 } from '@ant-design/icons';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import NotificationDropdown from './NotificationDropdown';
 import { COLORS } from '../theme';
 
 const { Text } = Typography;
@@ -118,6 +119,28 @@ export default function AppLayout() {
             >
               Accueil
             </Link>
+            <Link
+              to="/skills"
+              style={{
+                color: location.pathname.startsWith('/skills') ? COLORS.primary : '#4B5563',
+                textDecoration: 'none',
+                fontSize: 14,
+                fontWeight: location.pathname.startsWith('/skills') ? 700 : 500,
+              }}
+            >
+              Annonces
+            </Link>
+            <Link
+              to="/about"
+              style={{
+                color: location.pathname === '/about' ? COLORS.primary : '#4B5563',
+                textDecoration: 'none',
+                fontSize: 14,
+                fontWeight: location.pathname === '/about' ? 700 : 500,
+              }}
+            >
+              À propos
+            </Link>
             {user && (
               <>
                 <Link
@@ -132,17 +155,6 @@ export default function AppLayout() {
                   Tableau de bord
                 </Link>
                 <Link
-                  to="/skills"
-                  style={{
-                    color: location.pathname.startsWith('/skills') ? COLORS.primary : '#4B5563',
-                    textDecoration: 'none',
-                    fontSize: 14,
-                    fontWeight: location.pathname.startsWith('/skills') ? 700 : 500,
-                  }}
-                >
-                  Annonces
-                </Link>
-                <Link
                   to="/wallet"
                   style={{
                     color: location.pathname === '/wallet' ? COLORS.primary : '#4B5563',
@@ -155,17 +167,6 @@ export default function AppLayout() {
                 </Link>
               </>
             )}
-            <Link
-              to={user ? '/profile' : '/login'}
-              style={{
-                color: location.pathname === '/profile' ? COLORS.primary : '#4B5563',
-                textDecoration: 'none',
-                fontSize: 14,
-                fontWeight: location.pathname === '/profile' ? 700 : 500,
-              }}
-            >
-              {user ? 'Mon profil' : 'À propos'}
-            </Link>
           </nav>
         </div>
 
@@ -178,6 +179,7 @@ export default function AppLayout() {
                   <SafetyCertificateOutlined /> Admin
                 </Tag>
               )}
+              <NotificationDropdown />
               <Link
                 to="/wallet"
                 style={{

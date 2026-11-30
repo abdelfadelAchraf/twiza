@@ -8,7 +8,7 @@ export const createSkill = async (req, res) => {
     const skill = await Skill.create({
       title,
       description,
-      category,
+      category: category ? category.toLowerCase() : category,
       type,
       city,
       owner: req.user._id,  // ← l'utilisateur connecté (vient du middleware auth)
@@ -96,7 +96,7 @@ export const getSkills = async (req, res) => {
     // Étape 2 : construire le filtre
     const filter = { status: 'active' }; // toujours seulement les actives
 
-    if (category) filter.category = category;
+    if (category) filter.category = category.toLowerCase();
     if (type) filter.type = type;
     if (city) filter.city = { $regex: city, $options: 'i' }; // insensible à la casse
 

@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Transaction from '../models/Transaction.js';
+import Skill from '../models/Skill.js';
 import asyncHandler from '../utils/asyncHandler.js';
 
 // GET /api/admin/stats
@@ -14,6 +15,7 @@ export const getStats = asyncHandler(async (req, res) => {
     pendingBookings,
     cancelledBookings,
     totalTransactions,
+    totalSkills,
     txAgg,
     creditAgg,
   ] = await Promise.all([
@@ -25,6 +27,7 @@ export const getStats = asyncHandler(async (req, res) => {
     Booking.countDocuments({ status: 'pending' }),
     Booking.countDocuments({ status: 'cancelled' }),
     Transaction.countDocuments(),
+    Skill.countDocuments(),
     Transaction.aggregate([{ $group: { _id: null, totalHours: { $sum: '$hours' } } }]),
     User.aggregate([{ $group: { _id: null, totalCredits: { $sum: '$credits' } } }]),
   ]);
@@ -37,6 +40,9 @@ export const getStats = asyncHandler(async (req, res) => {
       total: totalUsers,
       active: activeUsers,
       suspended: suspendedUsers,
+    },
+    skills: {
+      total: totalSkills,
     },
     bookings: {
       total: totalBookings,
@@ -192,6 +198,22 @@ export const deleteUser = asyncHandler(async (req, res) => {
 
   res.json({
     message: `L'utilisateur ${user.name} a été supprimé avec succès`,
+    deletedId: id,
+  });
+});
+
+// DELETE /api/admin/skills/:id (Modération d'une annonce par l'admin)
+export const deleteSkillByAdmin = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const skill = await Skill.findById(id);
+  if (!skill) {
+    res.status(404);
+    throw new Error('Annonce introuvable');
+  }
+
+  await Skill.findByIdAndDelete(id);
+  res.json({
+    message: `L'annonce '${skill.title}' a été modérée et supprimée du catalogue`,
     deletedId: id,
   });
 });

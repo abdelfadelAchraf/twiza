@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Avatar, Button, Card, Rate, Result, Spin, Typography, Tag, Space } from 'antd';
-import { EnvironmentOutlined, ArrowLeftOutlined, ClockCircleOutlined, UserOutlined } from '@ant-design/icons';
+import { Avatar, Button, Card, Rate, Result, Spin, Typography, Tag, Space, List, Empty } from 'antd';
+import { EnvironmentOutlined, ArrowLeftOutlined, StarFilled, MessageOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getPublicProfile } from '../services/userService';
+import { getUserReviewsRequest } from '../services/reviewService';
 import { COLORS } from '../theme';
 import CreateBookingModal from '../components/CreateBookingModal';
 
@@ -21,6 +22,7 @@ export default function PublicProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [member, setMember] = useState(null);
+  const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -28,8 +30,14 @@ export default function PublicProfile() {
   useEffect(() => {
     setLoading(true);
     setNotFound(false);
-    getPublicProfile(id)
-      .then(setMember)
+    Promise.all([
+      getPublicProfile(id),
+      getUserReviewsRequest(id).catch(() => []),
+    ])
+      .then(([prof, revs]) => {
+        setMember(prof);
+        setReviews(revs || []);
+      })
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
   }, [id]);
@@ -58,7 +66,7 @@ export default function PublicProfile() {
   }
 
   return (
-    <div style={{ maxWidth: 640, margin: '30px auto 50px' }}>
+    <div style={{ maxWidth: 680, margin: '30px auto 50px', padding: '0 16px' }}>
       <Button
         type="text"
         icon={<ArrowLeftOutlined />}
@@ -71,10 +79,11 @@ export default function PublicProfile() {
       <Card
         style={{
           textAlign: 'center',
-          borderRadius: 24,
+          borderRadius: 16,
           padding: '24px 20px',
-          boxShadow: '0 8px 30px rgba(0, 0, 0, 0.06)',
+          boxShadow: '0 4px 20px rgba(0, 0, 0, 0.05)',
           border: '1px solid #E5E7EB',
+          marginBottom: 24,
         }}
       >
         <Avatar
@@ -84,7 +93,7 @@ export default function PublicProfile() {
             color: COLORS.text,
             fontSize: 36,
             fontWeight: 800,
-            boxShadow: '0 8px 24px rgba(230, 168, 23, 0.25)',
+            boxShadow: '0 4px 16px rgba(230, 168, 23, 0.25)',
           }}
         >
           {getInitials(member.name)}
@@ -106,7 +115,9 @@ export default function PublicProfile() {
           <Rate disabled allowHalf value={member.averageRating || 5} />
           <div style={{ marginTop: 4 }}>
             <Text type="secondary" style={{ fontSize: 13 }}>
-              {member.ratingCount > 0 ? `${member.ratingCount} avis reçus` : 'Nouveau membre (5.0)'}
+              {member.ratingCount > 0
+                ? `${member.averageRating?.toFixed(1) || '5.0'} / 5 (${member.ratingCount} avis)`
+                : 'Nouveau membre (5.0)'}
             </Text>
           </div>
         </div>
@@ -114,7 +125,7 @@ export default function PublicProfile() {
         <div
           style={{
             background: COLORS.background,
-            borderRadius: 14,
+            borderRadius: 12,
             padding: '16px 20px',
             margin: '20px 0',
             textAlign: 'left',
@@ -133,7 +144,7 @@ export default function PublicProfile() {
           size="large"
           style={{
             background: COLORS.primary,
-            borderRadius: 12,
+            borderRadius: 8,
             height: 44,
             fontWeight: 600,
             padding: '0 32px',
@@ -148,6 +159,63 @@ export default function PublicProfile() {
             Membre inscrit depuis {new Date(member.createdAt).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
           </Text>
         </div>
+      </Card>
+
+      {/* Avis reçus par ce membre */}
+      <Card
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <StarFilled style={{ color: '#F59E0B' }} />
+            <span style={{ fontWeight: 700 }}>Avis de la communauté ({reviews.length})</span>
+          </div>
+        }
+        style={{ borderRadius: 16, border: '1px solid #E5E7EB' }}
+      >
+        {reviews.length === 0 ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="Aucun avis pour l'instant. Réservez un service pour être le premier à donner votre avis !"
+          />
+        ) : (
+          <List
+            itemLayout="vertical"
+            dataSource={reviews}
+            renderItem={(rev) => (
+              <List.Item
+                key={rev._id}
+                style={{ padding: '16px 0', borderBottom: '1px solid #F3F4F6' }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+                  <Space>
+                    <Avatar style={{ backgroundColor: COLORS.primary, borderRadius: 6 }}>
+                      {rev.author?.name?.[0]?.toUpperCase() || <UserOutlined />}
+                    </Avatar>
+                    <div>
+                      <Text strong style={{ display: 'block' }}>{rev.author?.name || 'Membre'}</Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {new Date(rev.createdAt).toLocaleDateString('fr-FR', {
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                        })}
+                      </Text>
+                    </div>
+                  </Space>
+                  <Rate disabled defaultValue={rev.rating} style={{ fontSize: 14 }} />
+                </div>
+                {rev.comment ? (
+                  <Paragraph style={{ margin: 0, color: '#4B5563', paddingLeft: 40 }}>
+                    « {rev.comment} »
+                  </Paragraph>
+                ) : (
+                  <Text italic type="secondary" style={{ paddingLeft: 40, fontSize: 12 }}>
+                    Avis laissé sans commentaire
+                  </Text>
+                )}
+              </List.Item>
+            )}
+          />
+        )}
       </Card>
 
       <CreateBookingModal

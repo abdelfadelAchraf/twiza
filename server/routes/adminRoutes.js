@@ -6,6 +6,7 @@ import {
   updateUserRole,
   updateUserCredits,
   deleteUser,
+  deleteSkillByAdmin,
 } from '../controllers/adminController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 
@@ -20,5 +21,6 @@ router.patch('/users/:id/suspend', updateUserSuspension);
 router.patch('/users/:id/role', updateUserRole);
 router.patch('/users/:id/credits', updateUserCredits);
 router.delete('/users/:id', deleteUser);
+router.delete('/skills/:id', deleteSkillByAdmin);
 
 export default router;

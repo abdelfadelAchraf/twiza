@@ -19,6 +19,7 @@ import {
   Select,
   Modal,
   InputNumber,
+  Rate,
 } from 'antd';
 import {
   ClockCircleOutlined,
@@ -69,8 +70,12 @@ import {
   updateUserRoleRequest,
   updateUserCreditsRequest,
   deleteUserRequest,
+  deleteAdminSkillRequest,
 } from '../services/adminService';
+import { getSkillsRequest } from '../services/skillService';
+import { createReviewRequest } from '../services/reviewService';
 import CreateBookingModal from '../components/CreateBookingModal';
+import NotificationDropdown from '../components/NotificationDropdown';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -113,6 +118,17 @@ export default function Dashboard() {
   const [selectedUserForCredit, setSelectedUserForCredit] = useState(null);
   const [newCreditValue, setNewCreditValue] = useState(0);
   const [creditSaving, setCreditSaving] = useState(false);
+
+  // Modal d'avis
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [selectedBookingForReview, setSelectedBookingForReview] = useState(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+
+  // Modération des annonces par l'admin
+  const [adminSkills, setAdminSkills] = useState([]);
+  const [adminSkillsLoading, setAdminSkillsLoading] = useState(false);
 
   const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -167,13 +183,15 @@ export default function Dashboard() {
         status: (overrides.status || adminStatusFilter) !== 'all' ? (overrides.status || adminStatusFilter) : undefined,
       };
 
-      const [statsData, usersData] = await Promise.all([
+      const [statsData, usersData, skillsData] = await Promise.all([
         getAdminStatsRequest().catch(() => null),
         getAdminUsersRequest(queryParams).catch(() => []),
+        getSkillsRequest({ limit: 50 }).catch(() => null),
       ]);
 
       if (statsData) setAdminStats(statsData);
       setAdminUsers(usersData || []);
+      if (skillsData && skillsData.data) setAdminSkills(skillsData.data);
     } catch (err) {
       message.error(err.response?.data?.message || 'Erreur lors du chargement des données administrateur');
     } finally {
@@ -298,6 +316,48 @@ export default function Dashboard() {
       message.error(err.response?.data?.message || "Erreur lors de la suppression de l'utilisateur");
     } finally {
       setAdminActionLoadingId(null);
+    }
+  };
+
+  const handleAdminDeleteSkill = async (skillId) => {
+    try {
+      await deleteAdminSkillRequest(skillId);
+      message.success('Annonce modérée et supprimée du catalogue');
+      setAdminSkills((prev) => prev.filter((s) => s._id !== skillId));
+      getAdminStatsRequest().then((st) => st && setAdminStats(st)).catch(() => {});
+    } catch (err) {
+      message.error(err.response?.data?.message || "Erreur lors de la modération de l'annonce");
+    }
+  };
+
+  const handleOpenReviewModal = (booking) => {
+    setSelectedBookingForReview(booking);
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewModalOpen(true);
+  };
+
+  const handleSubmitReview = async () => {
+    if (!selectedBookingForReview) return;
+    if (!reviewRating || reviewRating < 1) {
+      message.error('Veuillez sélectionner une note de 1 à 5 étoiles');
+      return;
+    }
+    setReviewSubmitting(true);
+    try {
+      await createReviewRequest({
+        bookingId: selectedBookingForReview._id,
+        rating: reviewRating,
+        comment: reviewComment,
+      });
+      message.success('Votre avis a été publié avec succès !');
+      setReviewModalOpen(false);
+      setSelectedBookingForReview(null);
+      await loadUser();
+    } catch (err) {
+      message.error(err.response?.data?.message || "Erreur lors de l'enregistrement de l'avis");
+    } finally {
+      setReviewSubmitting(false);
     }
   };
 
@@ -448,6 +508,19 @@ export default function Dashboard() {
           );
         }
 
+        if (record.status === 'completed') {
+          return (
+            <Button
+              size="small"
+              icon={<StarFilled style={{ color: '#F59E0B' }} />}
+              onClick={() => handleOpenReviewModal(record)}
+              style={{ borderRadius: 6, fontWeight: 500 }}
+            >
+              Laisser un avis
+            </Button>
+          );
+        }
+
         return <Text type="secondary">-</Text>;
       },
     },
@@ -525,6 +598,19 @@ export default function Dashboard() {
                 </Button>
               </Popconfirm>
             </Space>
+          );
+        }
+
+        if (record.status === 'completed') {
+          return (
+            <Button
+              size="small"
+              icon={<StarFilled style={{ color: '#F59E0B' }} />}
+              onClick={() => handleOpenReviewModal(record)}
+              style={{ borderRadius: 6, fontWeight: 500 }}
+            >
+              Laisser un avis
+            </Button>
           );
         }
 
@@ -1061,7 +1147,8 @@ export default function Dashboard() {
             </Text>
           </div>
 
-          <Space>
+          <Space size="middle">
+            <NotificationDropdown />
             <Tooltip title="Actualiser les données">
               <Button icon={<ReloadOutlined />} onClick={handleRefresh} loading={refreshing} style={{ borderRadius: 8 }} />
             </Tooltip>
@@ -1656,6 +1743,79 @@ export default function Dashboard() {
                 locale={{ emptyText: <Empty description="Aucun utilisateur correspondant aux critères" /> }}
               />
             </Card>
+
+            {/* MODÉRATION DES ANNONCES (ADMIN) */}
+            <Card
+              title={
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <BookOutlined style={{ color: COLORS.accent, fontSize: 18 }} />
+                  <span style={{ fontWeight: 700, color: '#111827' }}>
+                    Modération des annonces ({adminSkills.length})
+                  </span>
+                </div>
+              }
+              style={{ borderRadius: 8, border: '1px solid #E5E7EB', marginTop: 24 }}
+            >
+              <Table
+                dataSource={adminSkills}
+                rowKey="_id"
+                pagination={{ pageSize: 6 }}
+                columns={[
+                  {
+                    title: 'Titre de l’annonce',
+                    dataIndex: 'title',
+                    key: 'title',
+                    render: (t, r) => (
+                      <div>
+                        <Link to={`/skills/${r._id}`} style={{ fontWeight: 600, color: COLORS.primary }}>
+                          {t}
+                        </Link>
+                        <div style={{ fontSize: 12, color: '#6B7280' }}>{r.category} • {r.city || 'Maroc'}</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    title: 'Type',
+                    dataIndex: 'type',
+                    key: 'type',
+                    render: (type) => (
+                      <Tag color={type === 'offer' ? 'green' : 'blue'} style={{ borderRadius: 6 }}>
+                        {type === 'offer' ? 'Offre' : 'Demande'}
+                      </Tag>
+                    ),
+                  },
+                  {
+                    title: 'Auteur',
+                    dataIndex: 'owner',
+                    key: 'owner',
+                    render: (o) => o?.name || 'Membre',
+                  },
+                  {
+                    title: 'Statut',
+                    dataIndex: 'status',
+                    key: 'status',
+                    render: (st) => <Tag color={st === 'active' ? 'processing' : 'default'}>{st}</Tag>,
+                  },
+                  {
+                    title: 'Action',
+                    key: 'action',
+                    render: (_, r) => (
+                      <Popconfirm
+                        title="Modérer et supprimer cette annonce ?"
+                        description="Cette annonce sera définitivement retirée du catalogue."
+                        onConfirm={() => handleAdminDeleteSkill(r._id)}
+                        okText="Oui, modérer"
+                        cancelText="Annuler"
+                      >
+                        <Button danger size="small" icon={<DeleteOutlined />} style={{ borderRadius: 6 }}>
+                          Supprimer
+                        </Button>
+                      </Popconfirm>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
           </div>
         )}
       </main>
@@ -1732,6 +1892,63 @@ export default function Dashboard() {
               {Number((newCreditValue - (selectedUserForCredit?.credits ?? 0)).toFixed(1))} h
             </strong>
           </div>
+        </div>
+      </Modal>
+
+      {/* MODAL POUR LAISSER UN AVIS */}
+      <Modal
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <StarFilled style={{ color: '#F59E0B', fontSize: 18 }} />
+            <span>Laisser un avis sur la prestation</span>
+          </div>
+        }
+        open={reviewModalOpen}
+        onOk={handleSubmitReview}
+        onCancel={() => {
+          setReviewModalOpen(false);
+          setSelectedBookingForReview(null);
+        }}
+        confirmLoading={reviewSubmitting}
+        okText="Publier mon avis"
+        cancelText="Annuler"
+        okButtonProps={{ style: { background: COLORS.primary, borderRadius: 6 } }}
+        cancelButtonProps={{ style: { borderRadius: 6 } }}
+      >
+        <div style={{ paddingTop: 12, paddingBottom: 12 }}>
+          {selectedBookingForReview && (
+            <div style={{ marginBottom: 16, padding: '12px 14px', background: '#F9FAFB', borderRadius: 8, border: '1px solid #E5E7EB' }}>
+              <Text type="secondary" style={{ fontSize: 13 }}>Réservation du : </Text>
+              <Text strong style={{ fontSize: 13 }}>
+                {dayjs(selectedBookingForReview.date).format('DD MMMM YYYY')} ({selectedBookingForReview.duration}h)
+              </Text>
+              <div style={{ marginTop: 4 }}>
+                <Text type="secondary" style={{ fontSize: 13 }}>Membre évalué : </Text>
+                <Text strong style={{ color: COLORS.primary }}>
+                  {selectedBookingForReview.requester?._id === user?._id
+                    ? selectedBookingForReview.provider?.name
+                    : selectedBookingForReview.requester?.name}
+                </Text>
+              </div>
+            </div>
+          )}
+
+          <div style={{ marginBottom: 16, textAlign: 'center' }}>
+            <div style={{ marginBottom: 8, fontWeight: 600, color: '#374151' }}>Note de confiance :</div>
+            <Rate value={reviewRating} onChange={setReviewRating} style={{ fontSize: 28 }} />
+          </div>
+
+          <label style={{ display: 'block', fontWeight: 600, fontSize: 13, marginBottom: 6, color: '#111827' }}>
+            Votre commentaire ou appréciation :
+          </label>
+          <Input.TextArea
+            rows={4}
+            value={reviewComment}
+            onChange={(e) => setReviewComment(e.target.value)}
+            placeholder="Partagez votre retour d'expérience sur la ponctualité, la pédagogie, la bienveillance..."
+            maxLength={500}
+            showCount
+          />
         </div>
       </Modal>
     </div>
