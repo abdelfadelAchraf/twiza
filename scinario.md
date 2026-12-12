@@ -2,7 +2,7 @@
 
 Ce document décrit le fonctionnement complet de l'application, du premier compte créé jusqu'à l'administration, à travers **un scénario unique suivi pas à pas** : ce que fait l'utilisateur, ce que fait le système, quelles routes API sont appelées et comment évolue la base de données.
 
-> **État d'avancement** : l'authentification, le profil et le tableau de bord sont développés. Les annonces, réservations, crédits, avis, notifications et l'administration sont décrits ici comme **cible** (voir les issues GitHub). Le scénario sert aussi de **script de démonstration** pour la présentation.
+> **Parcours actuel** : une réservation part d'une offre précise. Les heures sont réservées dès la demande ; seul le demandeur confirme après la fin du créneau. Voir le README pour les règles d'annulation et les commandes de test. Les écrans de réservations et d'administration sont des onglets du tableau de bord.
 
 ---
 
@@ -52,7 +52,7 @@ flowchart TD
 | **Dette autorisée** | Le solde ne peut pas descendre sous **-3 crédits** |
 | **Crédits réservés** | Le solde disponible = solde - heures des réservations en attente ou acceptées |
 | **Transfert des crédits** | Uniquement quand la réservation passe à *terminée*, dans une **transaction MongoDB** |
-| **Qui confirme la fin** | Le **demandeur** (celui qui paie), uniquement après la date du rendez-vous |
+| **Qui confirme la fin** | Le **demandeur** (celui qui paie), uniquement après la fin du créneau |
 | **Avis** | Possible seulement après une réservation *terminée*, **un avis par participant** et par réservation |
 | **Auto-réservation** | Impossible de réserver sa propre annonce |
 | **Conflits d'horaire** | Un prestataire ne peut pas avoir deux réservations acceptées au même créneau |
@@ -87,7 +87,7 @@ stateDiagram-v2
 | Accepter | Prestataire | En attente | Acceptée | Réservés |
 | Refuser | Prestataire | En attente | Refusée | Libérés |
 | Annuler | Demandeur ou prestataire | En attente ou Acceptée | Annulée | Libérés |
-| Terminer | Demandeur | Acceptée (date passée) | Terminée | **Transférés** |
+| Terminer | Demandeur | Acceptée (créneau terminé) | Terminée | **Transférés** |
 
 ---
 
@@ -214,9 +214,9 @@ La réservation est créée avec le statut `pending`. **Aucun crédit n'est enco
 
 **Ce qui se passe hors application** : Sara et Youssef se retrouvent samedi à 15h pour les 2 heures de cours.
 
-**Ce que fait Youssef** : après la date du rendez-vous, il clique sur **Terminer le service**.
+**Ce que fait Youssef** : après la fin du créneau, il clique sur **Terminer le service**.
 
-**Pourquoi le demandeur confirme** : c'est lui qui paie. Le prestataire ne peut donc pas s'attribuer des crédits sans que le service ait réellement eu lieu. Le bouton n'apparaît qu'après la date prévue.
+**Pourquoi le demandeur confirme** : c'est lui qui paie. Le prestataire ne peut donc pas s'attribuer des crédits sans que le service ait réellement eu lieu. Le bouton n'apparaît qu'après la fin du créneau.
 
 ---
 
@@ -231,7 +231,7 @@ sequenceDiagram
     participant DB as MongoDB (session)
 
     Y->>API: PATCH /bookings/:id/complete
-    API->>API: Vérifie statut accepted, date passée, demandeur
+    API->>API: Vérifie statut accepted, créneau terminé, demandeur
     API->>DB: startSession + withTransaction
     DB->>DB: Youssef : credits - 2
     DB->>DB: Sara : credits + 2

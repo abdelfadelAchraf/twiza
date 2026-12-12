@@ -109,6 +109,24 @@ twiza/
 
 ## Installation
 
+### Parcours de réservation
+
+- Depuis le tableau de bord, **Trouver un service** ouvre les offres. Depuis un profil, **Voir ses offres de services** affiche les offres du membre.
+- Une demande concerne une seule offre, une date souhaitée et une durée de 0,5 à 8 heures (par demi-heure). Aucun échange réciproque n'est obligatoire.
+- Les heures des demandes en attente et des rendez-vous acceptés sont réservées : solde disponible = solde actuel − heures réservées. La limite reste de −3 crédits.
+- Le prestataire accepte ou refuse. L'acceptation confirme le rendez-vous, sans transférer de crédits.
+- Le prestataire peut aussi **proposer un autre créneau** pour une demande en attente ou un rendez-vous confirmé qui n'a pas commencé. Le demandeur accepte ou refuse dans ses réservations ou dans le détail du calendrier. La date initiale reste en place jusqu'à l'accord ; la durée et les crédits ne changent pas. Un refus conserve la réservation initiale. Une seule proposition peut être en attente et la disponibilité est revérifiée lors de l'acceptation.
+- Une demande en attente reste annulable par le demandeur. Un rendez-vous accepté est annulable par l'un des participants avant son début. Refus et annulation libèrent les heures.
+- Après la fin du créneau, seul le demandeur confirme la réalisation. La durée acceptée est transférée en crédits dans une transaction MongoDB, puis les deux membres peuvent laisser un avis.
+- Les notifications ouvrent directement les demandes reçues, les réservations ou le portefeuille.
+
+### Vérifier le parcours
+
+Avec le MongoDB local du fichier Docker Compose démarré, lancer `npm test --prefix server`.
+Les tests utilisent une base locale temporaire unique, supprimée en fin d'exécution, sans modifier la base Twiza.
+Ils couvrent les crédits réservés, les refus/annulations, les requêtes simultanées, la confirmation après la fin, les avis et l'annulation du transfert en cas d'erreur.
+Pour vérifier la compilation du frontend : `npm run build --prefix client`.
+
 ### Prérequis
 - Node.js 18 ou plus
 - Un compte [MongoDB Atlas](https://www.mongodb.com/atlas) (offre gratuite)
@@ -166,10 +184,24 @@ L'application est disponible sur `http://localhost:5173`.
 
 ### 4. Charger les données de démonstration (optionnel)
 
+En développement, le serveur ajoute par défaut les membres de démonstration et **49 annonces** : 42 offres (6 par catégorie) et 7 demandes d'aide. Chaque offre de démo dispose ainsi de 5 autres offres similaires.
+Le seed ne supprime aucune donnée et conserve les annonces déjà modifiées. Il peut être relancé sans doublons grâce à un identifiant de démonstration unique.
+Pour désactiver le chargement au démarrage, définir `SEED_ON_START=false`. En production, les annonces et membres de démonstration ne sont jamais ajoutés.
+La commande suivante permet aussi de charger manuellement les données :
+
 ```bash
 cd server
 npm run seed
 ```
+
+Cette commande ajoute également l'activité des cinq comptes de démonstration (hors production) :
+- 30 services terminés et leurs transferts de crédits répartis sur six mois pour remplir les graphiques ;
+- des rendez-vous confirmés à venir, des demandes avec un autre créneau proposé, des refus et des annulations ;
+- un rendez-vous passé par membre, immédiatement validable dans **Mes réservations**, sans attendre demain.
+
+Sur une base de démonstration neuve, cela représente 55 réservations. Les soldes sont ajustés avec les transferts, sans créer de crédits supplémentaires. Une relance ne double pas les débits et conserve les réservations déjà modifiées. Les exemples actifs sont ignorés si le solde disponible est insuffisant ou si un rendez-vous confirmé occupe déjà le créneau. L'ajout des échanges et des soldes est atomique et nécessite le replica set MongoDB fourni par Docker Compose.
+
+Connectez-vous avec `sara@twiza.ma` et le mot de passe `Twiza123!`, puis ouvrez **Vue d'ensemble**, **Calendrier** ou **Mes réservations**. Les autres membres de démonstration utilisent le même mot de passe. Le démarrage normal du serveur ajoute uniquement les membres et les annonces ; l'activité est chargée explicitement avec `npm run seed`.
 
 ---
 
