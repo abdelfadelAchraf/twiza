@@ -17,7 +17,7 @@ import skillRoutes from './routes/skillRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import { notFound, errorHandler } from './middleware/errorMiddleware.js';
-import { seedUsers } from './seed/seedUsers.js';
+import { seedDemo } from './seed/seedDemo.js';
 
 const app = express();
 
@@ -49,8 +49,11 @@ const start = async () => {
   }
   await connectDB();
 
-  if (process.env.SEED_ON_START === 'true') {
-    await seedUsers();
+  // En développement, le catalogue de démo est prêt dès le premier démarrage.
+  // SEED_ON_START=false permet de conserver une base vide si nécessaire.
+  if (process.env.SEED_ON_START === 'true' ||
+      (process.env.NODE_ENV !== 'production' && process.env.SEED_ON_START !== 'false')) {
+    await seedDemo();
   }
   app.listen(PORT, () => console.log(`Serveur Twiza démarré sur http://localhost:${PORT}`));
 };
