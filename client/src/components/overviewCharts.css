@@ -1,0 +1,35 @@
+.overview-charts { margin: 8px 0 28px; }
+.overview-section-heading { margin-bottom: 20px; }
+.overview-section-heading span { font-size: 10px; letter-spacing: 1.8px; font-weight: 800; color: #2b3fa3; }
+.overview-section-heading h2 { margin: 7px 0; color: #17213e; font-size: 23px; letter-spacing: -.6px; }
+.overview-section-heading p, .overview-chart-heading p { margin: 0; color: #8590a3; font-size: 12px; line-height: 1.6; }
+.overview-chart-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr); gap: 20px; }
+.overview-chart-card.ant-card { border: 1px solid #e5e9f2; border-radius: 14px; min-width: 0; }
+.overview-chart-card > .ant-card-body { padding: 24px; height: 100%; display: flex; flex-direction: column; }
+.overview-chart-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; align-items: start; margin-bottom: 22px; }
+.overview-chart-heading h3 { font-size: 15px; margin: 0 0 6px; color: #24304d; font-weight: 700; }
+.overview-chart-heading h3 .anticon { color: #2b3fa3; margin-right: 6px; }
+.overview-chart-heading .ant-select { min-width: 150px; font-size: 12px; }
+.overview-hours-totals { display: flex; flex-wrap: wrap; gap: 32px; margin-bottom: 16px; }
+.overview-hours-totals > div { display: grid; gap: 5px; }
+.overview-hours-totals span { font-size: 11px; color: #7c879b; }
+.overview-hours-totals strong { font-size: 28px; letter-spacing: -1px; color: #2b3fa3; }
+.overview-hours-totals > div:nth-child(2) strong { color: #a4750b; }
+.overview-hours-totals small { font-size: 14px; font-weight: 500; }
+.overview-bar-chart { display: block; width: 100%; margin: auto 0; overflow: visible; }
+.overview-bar-chart g[tabindex]:focus { outline: 1px dashed #2b3fa3; outline-offset: 4px; }
+.overview-chart-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid #edf0f6; padding-top: 14px; margin-top: auto; }
+.overview-chart-footer .ant-btn { padding-inline: 0; font-size: 11px; }
+.overview-chart-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 11px; color: #788398; }
+.overview-chart-legend span, .overview-status-list span { display: inline-flex; align-items: center; gap: 8px; }
+.overview-chart-legend i, .overview-status-list i { width: 8px; height: 8px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+.overview-booking-filter { width: 100%; margin-bottom: 10px; }
+.overview-booking-chart { margin-bottom: 18px; }
+.overview-booking-chart svg { display: block; width: 172px; max-width: 100%; margin: 0 auto 12px; }
+.overview-status-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
+.overview-status-list li { display: flex; justify-content: space-between; gap: 14px; font-size: 12px; color: #758096; }
+.overview-status-list strong { color: #24304d; }
+.overview-chart-note, .overview-empty-chart p { font-size: 12px; color: #8590a3; text-align: center; line-height: 1.7; }
+.overview-empty-chart { padding: 24px 0; margin: auto 0; }
+@media (max-width: 1180px) { .overview-chart-grid { grid-template-columns: minmax(0, 1fr); } .overview-chart-heading { align-items: center; } }
+@media (max-width: 600px) { .overview-chart-card > .ant-card-body { padding: 16px; } .overview-hours-totals { gap: 24px; } .overview-section-heading h2 { font-size: 20px; } }
