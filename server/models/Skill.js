@@ -5,6 +5,8 @@ export const CATEGORIES = ['langues', 'informatique', 'bricolage', 'cuisine', 'm
 
 const skillSchema = new mongoose.Schema(
   {
+    // Identifiant stable des annonces de démonstration, absent des annonces des membres.
+    seedKey: { type: String, unique: true, sparse: true, select: false },
     title: {
       type: String,
       required: [true, 'Le titre est obligatoire'],
