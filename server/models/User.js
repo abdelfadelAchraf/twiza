@@ -31,6 +31,8 @@ const userSchema = new mongoose.Schema(
     bio: { type: String, trim: true, maxlength: 500, default: '' },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
     credits: { type: Number, default: STARTING_CREDITS },
+    // Sert à sérialiser les réservations simultanées dans une transaction.
+    bookingVersion: { type: Number, default: 0, select: false },
     averageRating: { type: Number, default: 0 },
     ratingCount: { type: Number, default: 0 },
     isSuspended: { type: Boolean, default: false },
@@ -51,6 +53,7 @@ userSchema.methods.matchPassword = function (plainPassword) {
 userSchema.set('toJSON', {
   transform: (_doc, ret) => {
     delete ret.password;
+    delete ret.bookingVersion;
     delete ret.__v;
     return ret;
   },
