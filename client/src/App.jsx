@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Spin } from 'antd';
 import AppLayout from './components/AppLayout';
 import { GuestRoute, PrivateRoute } from './components/RouteGuards';
@@ -36,6 +36,10 @@ export default function App() {
           <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
           <Route path="/register" element={<GuestRoute><Register /></GuestRoute>} />
           <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
+          {/* Garder les anciennes notifications utilisables. */}
+          <Route path="/dashboard/demandes" element={<Navigate to="/dashboard?tab=incoming" replace />} />
+          <Route path="/dashboard/reservations" element={<Navigate to="/dashboard?tab=outgoing" replace />} />
+          <Route path="/dashboard/portefeuille" element={<Navigate to="/wallet" replace />} />
           <Route path="/wallet" element={<PrivateRoute><Wallet /></PrivateRoute>} />
           <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
           <Route path="/users/:id" element={<PublicProfile />} />

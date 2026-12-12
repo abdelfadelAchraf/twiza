@@ -1,4 +1,5 @@
 import Skill from '../models/Skill.js';
+import asyncHandler from '../utils/asyncHandler.js';
 
 // POST /api/skills  — créer une annonce
 export const createSkill = async (req, res) => {
@@ -23,7 +24,7 @@ export const createSkill = async (req, res) => {
 // GET /api/skills/:id  — lire une annonce par son ID
 export const getSkillById = async (req, res) => {
   try {
-    const skill = await Skill.findById(req.params.id).populate('owner', 'name city');
+    const skill = await Skill.findById(req.params.id).populate('owner', 'name city bio averageRating ratingCount');
 
     if (!skill) {
       return res.status(404).json({ message: 'Annonce non trouvée' });
@@ -34,6 +35,26 @@ export const getSkillById = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
+
+// Même catégorie, même type en priorité. Ne jamais suggérer l'annonce ouverte.
+export const getSimilarSkills = asyncHandler(async (req, res) => {
+  const skill = await Skill.findById(req.params.id);
+  if (!skill) {
+    res.status(404);
+    throw new Error('Annonce non trouvée');
+  }
+  const filter = { _id: { $ne: skill._id }, category: skill.category, status: 'active' };
+  const similar = await Skill.find({ ...filter, type: skill.type })
+    .populate('owner', 'name city averageRating ratingCount')
+    .sort({ createdAt: -1, _id: -1 }).limit(5);
+  if (similar.length < 5) {
+    const remaining = await Skill.find({ ...filter, type: { $ne: skill.type } })
+      .populate('owner', 'name city averageRating ratingCount')
+      .sort({ createdAt: -1, _id: -1 }).limit(5 - similar.length);
+    similar.push(...remaining);
+  }
+  res.json(similar);
+});
 
 // PUT /api/skills/:id  — modifier (propriétaire uniquement)
 export const updateSkill = async (req, res) => {
@@ -91,10 +112,11 @@ export const deleteSkill = async (req, res) => {
 export const getSkills = async (req, res) => {
   try {
     // Étape 1 : lire les paramètres de l'URL
-    const { q, category, type, city, page = 1, limit = 10 } = req.query;
+    const { q, category, type, city, owner, page = 1, limit = 10 } = req.query;
 
     // Étape 2 : construire le filtre
     const filter = { status: 'active' }; // toujours seulement les actives
+    if (owner) filter.owner = owner;
 
     if (category) filter.category = category.toLowerCase();
     if (type) filter.type = type;
@@ -108,8 +130,8 @@ export const getSkills = async (req, res) => {
     }
 
     // Étape 3 : calcul de la pagination
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
+    const pageNum = Math.max(1, parseInt(page) || 1);
+    const limitNum = Math.min(50, Math.max(1, parseInt(limit) || 10));
     const skip = (pageNum - 1) * limitNum; // ex: page 2, limit 10 → skip 10
 
     // Étape 4 : requête MongoDB
@@ -117,7 +139,7 @@ export const getSkills = async (req, res) => {
 
     const data = await Skill
       .find(filter)
-      .populate('owner', 'name city')
+      .populate('owner', 'name city averageRating ratingCount')
       .sort({ createdAt: -1 })   // plus récentes d'abord
       .skip(skip)
       .limit(limitNum);

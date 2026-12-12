@@ -1,23 +1,38 @@
-import { useState } from 'react';
-import { Modal, Form, Input, InputNumber, DatePicker, Alert, message, Space, Typography } from 'antd';
+import { useEffect, useState } from 'react';
+import { Modal, Form, Input, InputNumber, DatePicker, Alert, message, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { createBookingRequest } from '../services/bookingService';
-import { useAuth } from '../context/AuthContext';
+import { createBookingRequest, getBookingBalanceRequest } from '../services/bookingService';
 import { COLORS } from '../theme';
 
 const { Text } = Typography;
 
 export default function CreateBookingModal({ open, onClose, onSuccess, initialProvider = null, initialSkill = null }) {
-  const { user } = useAuth();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [duration, setDuration] = useState(1);
+  const [balance, setBalance] = useState(null);
+  const [balanceError, setBalanceError] = useState(false);
 
-  const currentCredits = user?.credits ?? 0;
-  const projectedBalance = Number((currentCredits - duration).toFixed(1));
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    // Réinitialiser le formulaire et relire les crédits à chaque ouverture.
+    form.resetFields();
+    setDuration(1);
+    setBalance(null);
+    setBalanceError(false);
+    getBookingBalanceRequest()
+      .then((data) => { if (!cancelled) setBalance(data); })
+      .catch(() => { if (!cancelled) setBalanceError(true); });
+    return () => { cancelled = true; };
+  }, [open, initialSkill?._id, form]);
+
+  const currentCredits = balance?.credits ?? 0;
+  const projectedBalance = Number(((balance?.available ?? 0) - duration).toFixed(1));
   const isOverLimit = projectedBalance < -3;
 
   const handleSubmit = async (values) => {
+    if (!initialSkill || !balance || loading) return;
     if (isOverLimit) {
       message.error('Solde insuffisant : la limite autorisée est de -3 heures');
       return;
@@ -26,8 +41,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
     setLoading(true);
     try {
       await createBookingRequest({
-        provider: initialProvider?._id || values.providerId,
-        skill: initialSkill?._id || undefined,
+        skill: initialSkill._id,
         date: values.date.toISOString(),
         duration: values.duration,
         message: values.message,
@@ -48,7 +62,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
     <Modal
       title={
         <span style={{ color: COLORS.primary, fontWeight: 700, fontSize: 18 }}>
-          🗓️ Réserver un service
+          🗓️ Demander un service
         </span>
       }
       open={open}
@@ -57,14 +71,13 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
       okText="Envoyer la demande"
       cancelText="Annuler"
       confirmLoading={loading}
-      okButtonProps={{ disabled: isOverLimit }}
+      okButtonProps={{ disabled: !initialSkill || !balance || isOverLimit }}
       destroyOnClose
     >
       <Form
         form={form}
         layout="vertical"
         initialValues={{
-          providerId: initialProvider?._id || '',
           duration: 1,
         }}
         onValuesChange={(changed) => {
@@ -89,19 +102,26 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
             )}
           </div>
         ) : (
-          <Form.Item
-            name="providerId"
-            label="Identifiant du prestataire (ID)"
-            rules={[{ required: true, message: "L'identifiant du prestataire est obligatoire" }]}
-          >
-            <Input placeholder="Ex: 67484a9e32f059..." />
-          </Form.Item>
+          <Alert type="warning" message="Choisissez d'abord une offre dans les annonces." />
         )}
+
+        <Alert
+          type="info"
+          showIcon
+          message="Le prestataire doit accepter votre demande."
+          description="Les heures sont réservées dès l'envoi. Aucun crédit n'est transféré maintenant : vous confirmerez la réalisation après la fin du service. En cas de refus ou d'annulation, les heures sont libérées."
+          style={{ marginBottom: 16 }}
+        />
+        {balanceError && <Alert type="error" message="Impossible de charger le solde. Fermez puis rouvrez cette fenêtre." style={{ marginBottom: 16 }} />}
 
         <Form.Item
           name="date"
-          label="Date et heure du service"
-          rules={[{ required: true, message: 'La date est obligatoire' }]}
+          label="Date et heure souhaitées"
+          rules={[
+            { required: true, message: 'La date est obligatoire' },
+            { validator: (_, value) => !value || value.isAfter(dayjs())
+              ? Promise.resolve() : Promise.reject(new Error('Choisissez une date et une heure futures')) },
+          ]}
         >
           <DatePicker
             showTime={{ format: 'HH:mm' }}
@@ -114,8 +134,13 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
 
         <Form.Item
           name="duration"
-          label="Durée estimée (en heures)"
-          rules={[{ required: true, message: 'La durée est obligatoire' }]}
+          label="Durée proposée (en heures)"
+          extra="1 heure = 1 crédit. La durée acceptée fixe le nombre de crédits transférés. Annulation possible avant le début du rendez-vous confirmé."
+          rules={[
+            { required: true, message: 'La durée est obligatoire' },
+            { validator: (_, value) => Number.isFinite(value) && value >= 0.5 && value <= 8 && Number.isInteger(value * 2)
+              ? Promise.resolve() : Promise.reject(new Error('De 0,5 à 8 heures, par demi-heure')) },
+          ]}
         >
           <InputNumber min={0.5} max={8} step={0.5} style={{ width: '100%' }} />
         </Form.Item>
@@ -135,10 +160,14 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text type="secondary" style={{ fontSize: 13 }}>Votre solde actuel :</Text>
-            <Text strong style={{ fontSize: 13.5 }}>{currentCredits} h</Text>
+            <Text strong style={{ fontSize: 13.5 }}>{balance ? `${currentCredits} h` : 'Chargement…'}</Text>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text type="secondary" style={{ fontSize: 13 }}>Coût de la réservation :</Text>
+            <Text type="secondary" style={{ fontSize: 13 }}>Heures déjà réservées :</Text>
+            <Text strong>{balance ? `${balance.reserved} h` : '—'}</Text>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text type="secondary" style={{ fontSize: 13 }}>Heures à réserver :</Text>
             <Text strong type="danger" style={{ fontSize: 13.5 }}>-{duration} h</Text>
           </div>
           <div
@@ -151,7 +180,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
               marginTop: 2,
             }}
           >
-            <Text strong style={{ fontSize: 13.5, color: '#111827' }}>Solde projeté après service :</Text>
+            <Text strong style={{ fontSize: 13.5, color: '#111827' }}>Solde disponible après demande :</Text>
             <span
               style={{
                 fontWeight: 800,
@@ -159,12 +188,12 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
                 color: isOverLimit ? '#DC2626' : projectedBalance < 0 ? COLORS.accent : COLORS.primary,
               }}
             >
-              {projectedBalance} h
+              {balance ? `${projectedBalance} h` : '—'}
             </span>
           </div>
         </div>
 
-        {isOverLimit && (
+        {balance && isOverLimit && (
           <Alert
             type="error"
             showIcon
@@ -174,7 +203,7 @@ export default function CreateBookingModal({ open, onClose, onSuccess, initialPr
           />
         )}
 
-        {!isOverLimit && projectedBalance < 0 && (
+        {balance && !isOverLimit && projectedBalance < 0 && (
           <Alert
             type="warning"
             showIcon

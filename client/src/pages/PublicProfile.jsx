@@ -5,7 +5,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { getPublicProfile } from '../services/userService';
 import { getUserReviewsRequest } from '../services/reviewService';
 import { COLORS } from '../theme';
-import CreateBookingModal from '../components/CreateBookingModal';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -25,7 +24,6 @@ export default function PublicProfile() {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -149,9 +147,9 @@ export default function PublicProfile() {
             fontWeight: 600,
             padding: '0 32px',
           }}
-          onClick={() => setModalOpen(true)}
+          onClick={() => navigate(`/skills?type=offer&owner=${member._id}`)}
         >
-          Demander une réservation
+          Voir ses offres de services
         </Button>
 
         <div style={{ marginTop: 20 }}>
@@ -218,12 +216,7 @@ export default function PublicProfile() {
         )}
       </Card>
 
-      <CreateBookingModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        initialProvider={member}
-        onSuccess={() => navigate('/dashboard')}
-      />
+
     </div>
   );
 }

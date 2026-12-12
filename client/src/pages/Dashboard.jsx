@@ -42,7 +42,6 @@ import {
   HomeOutlined,
   BookOutlined,
   EnvironmentOutlined,
-  RightOutlined,
   EditOutlined,
   DeleteOutlined,
   SearchOutlined,
@@ -51,7 +50,7 @@ import {
   CrownOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../theme';
 import {
@@ -74,8 +73,10 @@ import {
 } from '../services/adminService';
 import { getSkillsRequest } from '../services/skillService';
 import { createReviewRequest } from '../services/reviewService';
-import CreateBookingModal from '../components/CreateBookingModal';
 import NotificationDropdown from '../components/NotificationDropdown';
+import OverviewCharts from '../components/OverviewCharts';
+import BookingCalendar from '../components/BookingCalendar';
+import BookingSlotProposal from '../components/BookingSlotProposal';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -91,17 +92,24 @@ export default function Dashboard() {
   const { user, setUser, logout } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user?.role === 'admin';
-  const [activeTab, setActiveTab] = useState('overview');
+  // L'onglet dans l'URL permet d'ouvrir directement une notification.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const allowedTabs = ['overview', 'calendar', 'incoming', 'outgoing', 'wallet', ...(isAdmin ? ['admin'] : [])];
+  const activeTab = allowedTabs.includes(requestedTab) ? requestedTab : 'overview';
+  const setActiveTab = (tab) => setSearchParams({ tab });
 
   // Bookings - chargement paresseux (lazy)
   const [bookings, setBookings] = useState([]);
   const [bookingsLoading, setBookingsLoading] = useState(false);
   const [bookingsLoaded, setBookingsLoaded] = useState(false);
+  const [bookingsError, setBookingsError] = useState(false);
 
   // Transactions - chargement paresseux (lazy)
   const [transactions, setTransactions] = useState([]);
   const [transactionsLoading, setTransactionsLoading] = useState(false);
   const [transactionsLoaded, setTransactionsLoaded] = useState(false);
+  const [transactionsError, setTransactionsError] = useState(false);
 
   // Administration - état et filtres
   const [adminStats, setAdminStats] = useState(null);
@@ -131,7 +139,6 @@ export default function Dashboard() {
   const [adminSkillsLoading, setAdminSkillsLoading] = useState(false);
 
   const [refreshing, setRefreshing] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
 
   // Charger uniquement le profil utilisateur au montage
@@ -147,11 +154,13 @@ export default function Dashboard() {
   // Charger les réservations à la demande
   const loadBookings = useCallback(async () => {
     setBookingsLoading(true);
+    setBookingsError(false);
     try {
       const data = await getMyBookingsRequest();
       setBookings(data || []);
       setBookingsLoaded(true);
     } catch (err) {
+      setBookingsError(true);
       message.error(err.response?.data?.message || 'Erreur lors du chargement des réservations');
     } finally {
       setBookingsLoading(false);
@@ -161,11 +170,13 @@ export default function Dashboard() {
   // Charger les transactions à la demande
   const loadTransactions = useCallback(async () => {
     setTransactionsLoading(true);
+    setTransactionsError(false);
     try {
       const data = await getMyTransactionsRequest();
       setTransactions(data || []);
       setTransactionsLoaded(true);
     } catch (err) {
+      setTransactionsError(true);
       message.error(err.response?.data?.message || 'Erreur lors du chargement des transactions');
     } finally {
       setTransactionsLoading(false);
@@ -200,32 +211,27 @@ export default function Dashboard() {
     }
   }, [adminSearch, adminRoleFilter, adminStatusFilter]);
 
-  // Synchronisation initiale du profil uniquement (sans requêtes réservations/transactions)
+  // Synchronisation initiale du profil
   useEffect(() => {
     loadUser();
   }, [loadUser]);
 
-  // LAZY LOADING : déclencher les requêtes selon la section active et les droits
+  // Les graphiques chargent leurs données dès l'ouverture de la vue d'ensemble.
   useEffect(() => {
-    if (activeTab === 'incoming' || activeTab === 'outgoing') {
-      if (!bookingsLoaded) {
-        loadBookings();
-      }
-    } else if (activeTab === 'wallet') {
-      if (!transactionsLoaded) {
-        loadTransactions();
-      }
-    } else if (activeTab === 'admin' || (isAdmin && activeTab === 'overview')) {
-      loadAdminData();
-    }
-  }, [activeTab, isAdmin, bookingsLoaded, transactionsLoaded, loadBookings, loadTransactions, loadAdminData]);
+    if (['overview', 'calendar', 'incoming', 'outgoing'].includes(activeTab)) loadBookings();
+    if (['overview', 'wallet'].includes(activeTab)) loadTransactions();
+  }, [activeTab, loadBookings, loadTransactions]);
+
+  useEffect(() => {
+    if (isAdmin && ['overview', 'admin'].includes(activeTab)) loadAdminData();
+  }, [activeTab, isAdmin, loadAdminData]);
 
   // Rafraîchissement ciblé selon la vue active
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
       await loadUser();
-      if (activeTab === 'incoming' || activeTab === 'outgoing') {
+      if (['calendar', 'incoming', 'outgoing'].includes(activeTab)) {
         await loadBookings();
       } else if (activeTab === 'wallet') {
         await loadTransactions();
@@ -235,8 +241,8 @@ export default function Dashboard() {
         // En vue d'ensemble, rafraîchir aussi les utilisateurs si admin
         const tasks = [];
         if (isAdmin) tasks.push(loadAdminData());
-        if (bookingsLoaded) tasks.push(loadBookings());
-        if (transactionsLoaded) tasks.push(loadTransactions());
+        tasks.push(loadBookings());
+        tasks.push(loadTransactions());
         if (tasks.length > 0) await Promise.all(tasks);
       }
       message.success('Données actualisées');
@@ -393,7 +399,18 @@ export default function Dashboard() {
   totalSpent = Number(totalSpent.toFixed(1));
 
   // Colonnes demandes reçues (Prestataire)
+  const slotColumn = {
+    title: 'Autre créneau',
+    key: 'proposedSlot',
+    width: 280,
+    render: (_, booking) => <BookingSlotProposal booking={booking} userId={user?._id} onUpdated={loadBookings} />,
+  };
   const incomingColumns = [
+    {
+      title: 'Service',
+      key: 'skill',
+      render: (_, booking) => booking.skill?.title || 'Service indisponible',
+    },
     {
       title: 'Demandeur',
       dataIndex: 'requester',
@@ -433,8 +450,21 @@ export default function Dashboard() {
       title: 'Message',
       dataIndex: 'message',
       key: 'message',
-      ellipsis: true,
-      render: (msg) => msg || <Text type="secondary" italic>Aucun message</Text>,
+      width: 200,
+      ellipsis: { showTitle: false },
+      // Limite la largeur même lorsque le tableau défile horizontalement.
+      render: (msg) => msg ? (
+        <Tooltip
+          title={msg}
+          trigger={['hover', 'focus', 'click']}
+          overlayStyle={{ maxWidth: 'min(360px, calc(100vw - 32px))' }}
+          overlayInnerStyle={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+        >
+          <span tabIndex={0} style={{ display: 'block', width: 'clamp(120px, 18vw, 180px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'help' }}>
+            {msg}
+          </span>
+        </Tooltip>
+      ) : <Text type="secondary" italic>Aucun message</Text>,
     },
     {
       title: 'Statut',
@@ -445,11 +475,14 @@ export default function Dashboard() {
         return <Tag color={conf.color} style={{ borderRadius: 6 }}>{conf.text}</Tag>;
       },
     },
+    slotColumn,
     {
       title: 'Actions',
       key: 'actions',
       render: (_, record) => {
-        const isPast = dayjs(record.date).isBefore(dayjs());
+        const end = record.endDate || dayjs(record.date).add(record.duration * 60, 'minute');
+        const isFinished = !dayjs(end).isAfter(dayjs());
+        const hasStarted = !dayjs(record.date).isAfter(dayjs());
         const isBusy = actionLoadingId === record._id;
 
         if (record.status === 'pending') {
@@ -461,6 +494,7 @@ export default function Dashboard() {
                 icon={<CheckCircleOutlined />}
                 loading={isBusy}
                 style={{ borderRadius: 6 }}
+                disabled={hasStarted || Boolean(record.proposedSlot)}
                 onClick={() => handleAction(record._id, acceptBookingRequest, 'Réservation acceptée')}
               >
                 Accepter
@@ -482,25 +516,16 @@ export default function Dashboard() {
         if (record.status === 'accepted') {
           return (
             <Space size="small">
-              {isPast && (
-                <Popconfirm
-                  title="Valider la fin du service et transférer les crédits ?"
-                  onConfirm={() => handleAction(record._id, completeBookingRequest, 'Service clôturé et crédits reçus !')}
-                  okText="Clôturer"
-                  cancelText="Annuler"
-                >
-                  <Button type="primary" size="small" style={{ background: '#10B981', borderRadius: 6 }} loading={isBusy}>
-                    Clôturer ({record.duration}h)
-                  </Button>
-                </Popconfirm>
-              )}
+              <Text type="secondary">
+                {isFinished ? 'En attente de confirmation du demandeur' : 'Rendez-vous confirmé'}
+              </Text>
               <Popconfirm
                 title="Annuler cette réservation ?"
                 onConfirm={() => handleAction(record._id, cancelBookingRequest, 'Réservation annulée')}
                 okText="Oui"
                 cancelText="Non"
               >
-                <Button size="small" icon={<StopOutlined />} loading={isBusy} style={{ borderRadius: 6 }}>
+                <Button size="small" disabled={hasStarted} icon={<StopOutlined />} loading={isBusy} style={{ borderRadius: 6 }}>
                   Annuler
                 </Button>
               </Popconfirm>
@@ -528,6 +553,11 @@ export default function Dashboard() {
 
   // Colonnes mes réservations (Demandeur)
   const outgoingColumns = [
+    {
+      title: 'Service',
+      key: 'skill',
+      render: (_, booking) => booking.skill?.title || 'Service indisponible',
+    },
     {
       title: 'Prestataire',
       dataIndex: 'provider',
@@ -565,19 +595,23 @@ export default function Dashboard() {
         return <Tag color={conf.color} style={{ borderRadius: 6 }}>{conf.text}</Tag>;
       },
     },
+    slotColumn,
     {
       title: 'Actions',
       key: 'actions',
       render: (_, record) => {
-        const isPast = dayjs(record.date).isBefore(dayjs());
+        const end = record.endDate || dayjs(record.date).add(record.duration * 60, 'minute');
+        const isFinished = !dayjs(end).isAfter(dayjs());
+        const hasStarted = !dayjs(record.date).isAfter(dayjs());
         const isBusy = actionLoadingId === record._id;
 
         if (['pending', 'accepted'].includes(record.status)) {
           return (
             <Space size="small">
-              {record.status === 'accepted' && isPast && (
+              {record.status === 'accepted' && isFinished && (
                 <Popconfirm
                   title="Confirmer la réalisation du service ?"
+                  description={`${record.duration} crédit(s) seront transférés au prestataire.`}
                   onConfirm={() => handleAction(record._id, completeBookingRequest, 'Service validé et crédits transférés')}
                   okText="Confirmer"
                   cancelText="Non"
@@ -593,7 +627,7 @@ export default function Dashboard() {
                 okText="Oui"
                 cancelText="Non"
               >
-                <Button size="small" danger loading={isBusy} style={{ borderRadius: 6 }}>
+                <Button size="small" danger disabled={record.status === 'accepted' && hasStarted} loading={isBusy} style={{ borderRadius: 6 }}>
                   Annuler
                 </Button>
               </Popconfirm>
@@ -869,6 +903,11 @@ export default function Dashboard() {
       icon: <AppstoreOutlined />,
     },
     {
+      key: 'calendar',
+      label: 'Calendrier',
+      icon: <CalendarOutlined />,
+    },
+    {
       key: 'incoming',
       label: 'Demandes reçues',
       icon: <InboxOutlined />,
@@ -1097,9 +1136,9 @@ export default function Dashboard() {
               height: 40,
               fontWeight: 600,
             }}
-            onClick={() => setModalOpen(true)}
+            onClick={() => navigate('/skills?type=offer')}
           >
-            Réserver un service
+            Trouver un service
           </Button>
 
           <Button
@@ -1120,7 +1159,7 @@ export default function Dashboard() {
       </aside>
 
       {/* 2. CONTENU PRINCIPAL À DROITE */}
-      <main style={{ marginLeft: 260, flex: 1, padding: '32px 36px', minHeight: '100vh' }}>
+      <main style={{ marginLeft: 260, flex: 1, minWidth: 0, padding: '32px 36px', minHeight: '100vh' }}>
         {/* EN-TÊTE DU CONTENU */}
         <div
           style={{
@@ -1137,6 +1176,7 @@ export default function Dashboard() {
           <div>
             <Title level={4} style={{ margin: 0, color: '#111827', fontWeight: 700 }}>
               {activeTab === 'overview' && 'Tableau de bord · Vue d’ensemble'}
+              {activeTab === 'calendar' && 'Calendrier des rendez-vous'}
               {activeTab === 'incoming' && 'Demandes reçues (Prestataire)'}
               {activeTab === 'outgoing' && 'Mes réservations (Demandeur)'}
               {activeTab === 'wallet' && 'Portefeuille de temps & Historique'}
@@ -1191,7 +1231,7 @@ export default function Dashboard() {
                 <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
                   <Statistic
                     title="Note de confiance"
-                    value={user?.averageRating ? user.averageRating.toFixed(1) : '5.0'}
+                    value={user?.ratingCount ? Number(user.averageRating).toFixed(1) : '—'}
                     suffix="/ 5"
                     valueStyle={{ color: COLORS.accent, fontWeight: 800 }}
                     prefix={<StarFilled />}
@@ -1215,152 +1255,18 @@ export default function Dashboard() {
               </Col>
             </Row>
 
-            {/* SECTIONS D'ACCÈS RAPIDE AUX MODULES */}
-            <Title level={5} style={{ marginBottom: 16, color: '#111827', fontWeight: 700 }}>
-              Gestion de vos échanges de temps
-            </Title>
-
-            <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-              <Col xs={24} sm={12} md={isAdmin ? 6 : 8}>
-                <Card
-                  hoverable
-                  style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
-                  bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(43, 63, 163, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.primary }}>
-                          <InboxOutlined style={{ fontSize: 18 }} />
-                        </div>
-                        <Text strong style={{ fontSize: 15, color: '#111827' }}>Demandes reçues</Text>
-                      </div>
-                      {bookingsLoaded && pendingIncomingCount > 0 && (
-                        <Badge count={pendingIncomingCount} style={{ backgroundColor: '#EF4444' }} />
-                      )}
-                    </div>
-                    <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
-                      Répondez aux demandes des membres qui souhaitent bénéficier de vos compétences.
-                    </Paragraph>
-                  </div>
-                  <Button
-                    type="primary"
-                    ghost
-                    block
-                    icon={<RightOutlined />}
-                    style={{ borderRadius: 6, fontWeight: 600 }}
-                    onClick={() => setActiveTab('incoming')}
-                  >
-                    {bookingsLoaded ? `Voir les demandes (${incomingBookings.length})` : 'Consulter mes demandes'}
-                  </Button>
-                </Card>
-              </Col>
-
-              <Col xs={24} sm={12} md={isAdmin ? 6 : 8}>
-                <Card
-                  hoverable
-                  style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
-                  bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(230, 168, 23, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: COLORS.accent }}>
-                          <SendOutlined style={{ fontSize: 18 }} />
-                        </div>
-                        <Text strong style={{ fontSize: 15, color: '#111827' }}>Mes réservations</Text>
-                      </div>
-                      {bookingsLoaded && (
-                        <Tag color="gold" style={{ borderRadius: 6 }}>{outgoingBookings.length} envoyée{outgoingBookings.length > 1 ? 's' : ''}</Tag>
-                      )}
-                    </div>
-                    <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
-                      Suivez le statut de vos réservations envoyées et validez les services reçus.
-                    </Paragraph>
-                  </div>
-                  <Button
-                    type="primary"
-                    ghost
-                    block
-                    icon={<RightOutlined />}
-                    style={{ borderRadius: 6, fontWeight: 600 }}
-                    onClick={() => setActiveTab('outgoing')}
-                  >
-                    {bookingsLoaded ? `Gérer mes réservations (${outgoingBookings.length})` : 'Gérer mes réservations'}
-                  </Button>
-                </Card>
-              </Col>
-
-              <Col xs={24} sm={12} md={isAdmin ? 6 : 8}>
-                <Card
-                  hoverable
-                  style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
-                  bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(16, 185, 129, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#10B981' }}>
-                          <WalletOutlined style={{ fontSize: 18 }} />
-                        </div>
-                        <Text strong style={{ fontSize: 15, color: '#111827' }}>Portefeuille</Text>
-                      </div>
-                      {transactionsLoaded && (
-                        <Tag color="green" style={{ borderRadius: 6 }}>{transactions.length} mouvement{transactions.length > 1 ? 's' : ''}</Tag>
-                      )}
-                    </div>
-                    <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
-                      Visualisez votre solde en temps réel et l'historique complet de vos heures.
-                    </Paragraph>
-                  </div>
-                  <Button
-                    type="primary"
-                    ghost
-                    block
-                    icon={<RightOutlined />}
-                    style={{ borderRadius: 6, fontWeight: 600 }}
-                    onClick={() => setActiveTab('wallet')}
-                  >
-                    {transactionsLoaded ? `Ouvrir le portefeuille (${transactions.length})` : 'Ouvrir le portefeuille'}
-                  </Button>
-                </Card>
-              </Col>
-
-              {isAdmin && (
-                <Col xs={24} sm={12} md={6}>
-                  <Card
-                    hoverable
-                    style={{ borderRadius: 8, border: '1px solid #E5E7EB', height: '100%' }}
-                    bodyStyle={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}
-                  >
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(124, 58, 237, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#7C3AED' }}>
-                            <TeamOutlined style={{ fontSize: 18 }} />
-                          </div>
-                          <Text strong style={{ fontSize: 15, color: '#111827' }}>Utilisateurs</Text>
-                        </div>
-                        <Tag color="purple" style={{ borderRadius: 6 }}>{adminUsers.length} membres</Tag>
-                      </div>
-                      <Paragraph type="secondary" style={{ fontSize: 13, marginBottom: 16 }}>
-                        Modérez les membres, gérez les soldes d'heures et attribuez les rôles.
-                      </Paragraph>
-                    </div>
-                    <Button
-                      type="primary"
-                      ghost
-                      block
-                      icon={<RightOutlined />}
-                      style={{ borderRadius: 6, fontWeight: 600, color: '#7C3AED', borderColor: '#7C3AED' }}
-                      onClick={() => setActiveTab('admin')}
-                    >
-                      Espace administration ({adminUsers.length})
-                    </Button>
-                  </Card>
-                </Col>
-              )}
-            </Row>
+            <OverviewCharts
+              bookings={bookings}
+              transactions={transactions}
+              userId={user?._id}
+              bookingsLoading={bookingsLoading || (!bookingsLoaded && !bookingsError)}
+              transactionsLoading={transactionsLoading || (!transactionsLoaded && !transactionsError)}
+              bookingsError={bookingsError}
+              transactionsError={transactionsError}
+              onRetryBookings={loadBookings}
+              onRetryTransactions={loadTransactions}
+              onNavigate={setActiveTab}
+            />
 
             {/* SECTION UTILISATEURS POUR L'ADMINISTRATEUR DANS LA VUE D'ENSEMBLE */}
             {isAdmin && (
@@ -1469,6 +1375,7 @@ export default function Dashboard() {
                 <Table
                   dataSource={incomingBookings.slice(0, 4)}
                   columns={incomingColumns}
+                  scroll={{ x: 'max-content' }}
                   rowKey="_id"
                   loading={bookingsLoading}
                   pagination={false}
@@ -1501,12 +1408,25 @@ export default function Dashboard() {
           </div>
         )}
 
+        {activeTab === 'calendar' && (
+          <BookingCalendar
+            bookings={bookings}
+            userId={user?._id}
+            loading={bookingsLoading || (!bookingsLoaded && !bookingsError)}
+            error={bookingsError}
+            onRetry={loadBookings}
+            onUpdated={loadBookings}
+            onNavigate={setActiveTab}
+          />
+        )}
+
         {/* VUE DEMANDES REÇUES */}
         {activeTab === 'incoming' && (
           <Card style={{ borderRadius: 8, border: '1px solid #E5E7EB' }}>
             <Table
               dataSource={incomingBookings}
               columns={incomingColumns}
+                  scroll={{ x: 'max-content' }}
               rowKey="_id"
               loading={bookingsLoading}
               pagination={{ pageSize: 8 }}
@@ -1521,6 +1441,7 @@ export default function Dashboard() {
             <Table
               dataSource={outgoingBookings}
               columns={outgoingColumns}
+                  scroll={{ x: 'max-content' }}
               rowKey="_id"
               loading={bookingsLoading}
               pagination={{ pageSize: 8 }}
@@ -1819,16 +1740,6 @@ export default function Dashboard() {
           </div>
         )}
       </main>
-
-      {/* MODAL RÉSERVATION */}
-      <CreateBookingModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onSuccess={() => {
-          loadUser();
-          if (bookingsLoaded) loadBookings();
-        }}
-      />
 
       {/* MODAL AJUSTEMENT DES CRÉDITS UTILISATEUR */}
       <Modal

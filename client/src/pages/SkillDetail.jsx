@@ -1,260 +1,124 @@
-import { useState, useEffect } from 'react';
-import { Typography, Tag, Button, Spin, Descriptions, Popconfirm, message, Space, Card } from 'antd';
-import {
-  DeleteOutlined,
-  EditOutlined,
-  CalendarOutlined,
-  UserOutlined,
-  StarFilled,
-  SafetyCertificateOutlined,
-  ArrowLeftOutlined,
-} from '@ant-design/icons';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Alert, Avatar, Button, Empty, Popconfirm, Space, Spin, Tag, message } from 'antd';
+import { ArrowLeftOutlined, CalendarOutlined, ClockCircleOutlined, DeleteOutlined, EditOutlined, EnvironmentOutlined, StarFilled } from '@ant-design/icons';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { getSkillByIdRequest, deleteSkillRequest } from '../services/skillService';
+import { deleteSkillRequest, getSkillByIdRequest, getSimilarSkillsRequest } from '../services/skillService';
 import { deleteAdminSkillRequest } from '../services/adminService';
 import CreateBookingModal from '../components/CreateBookingModal';
-import { COLORS } from '../theme';
-
-const { Title, Paragraph, Text } = Typography;
+import SkillCard, { SKILL_CATEGORIES } from '../components/SkillCard';
 
 export default function SkillDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-
   const [skill, setSkill] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [bookingModalOpen, setBookingModalOpen] = useState(false);
-  const [adminDeleting, setAdminDeleting] = useState(false);
+  const [error, setError] = useState(false);
+  const [similar, setSimilar] = useState([]);
+  const [similarLoading, setSimilarLoading] = useState(true);
+  const [similarError, setSimilarError] = useState(false);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    const fetchSkill = async () => {
-      try {
-        const data = await getSkillByIdRequest(id);
-        setSkill(data);
-      } catch (err) {
-        message.error('Annonce introuvable');
-        navigate('/skills');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchSkill();
-  }, [id, navigate]);
+    let cancelled = false;
+    // Un clic sur une suggestion charge une nouvelle annonce sur la même page.
+    setLoading(true);
+    setError(false);
+    setSkill(null);
+    setSimilar([]);
+    setSimilarLoading(true);
+    setSimilarError(false);
+    setBookingOpen(false);
+    window.scrollTo({ top: 0 });
+    getSkillByIdRequest(id)
+      .then((data) => { if (!cancelled) setSkill(data); })
+      .catch(() => { if (!cancelled) setError(true); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    getSimilarSkillsRequest(id)
+      .then((data) => { if (!cancelled) setSimilar(data); })
+      .catch(() => { if (!cancelled) setSimilarError(true); })
+      .finally(() => { if (!cancelled) setSimilarLoading(false); });
+    return () => { cancelled = true; };
+  }, [id]);
 
-  const handleDelete = async () => {
-    try {
-      await deleteSkillRequest(id);
-      message.success('Annonce supprimée avec succès');
-      navigate('/skills');
-    } catch (err) {
-      message.error(err.response?.data?.message || 'Erreur lors de la suppression');
-    }
-  };
-
-  const handleAdminDelete = async () => {
-    setAdminDeleting(true);
-    try {
-      await deleteAdminSkillRequest(id);
-      message.success('Annonce modérée et supprimée par l’administrateur');
-      navigate('/skills');
-    } catch (err) {
-      message.error(err.response?.data?.message || 'Erreur lors de la modération');
-    } finally {
-      setAdminDeleting(false);
-    }
-  };
-
-  if (loading) return <Spin size="large" style={{ display: 'block', margin: '100px auto' }} />;
-  if (!skill) return null;
-
-  const isOwner = user?._id === skill.owner?._id;
+  const isOwner = user?._id === skill?.owner?._id;
   const isAdmin = user?.role === 'admin';
-  const canBook = user && !isOwner && skill.status === 'active' && skill.type === 'offer';
+  const canBook = user && skill?.owner && !isOwner && skill?.status === 'active' && skill?.type === 'offer';
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      if (isAdmin && !isOwner) await deleteAdminSkillRequest(id);
+      else await deleteSkillRequest(id);
+      message.success('Annonce supprimée');
+      navigate('/skills');
+    } catch (err) {
+      message.error(err.response?.data?.message || 'Impossible de supprimer cette annonce');
+    } finally { setDeleting(false); }
+  };
+
+  if (loading) return <div style={{ textAlign: 'center', padding: 80 }}><Spin size="large" /></div>;
+  if (error || !skill) return <Empty description="Cette annonce est introuvable ou indisponible."><Button onClick={() => navigate('/skills')}>Retour aux annonces</Button></Empty>;
+  const category = SKILL_CATEGORIES[skill.category] || SKILL_CATEGORIES.autre;
+  const Icon = category.Icon;
 
   return (
-    <div style={{ maxWidth: 760, margin: '40px auto', padding: '0 24px' }}>
-      <Button
-        type="text"
-        icon={<ArrowLeftOutlined />}
-        onClick={() => navigate('/skills')}
-        style={{ marginBottom: 16, color: '#4B5563' }}
-      >
-        Retour aux annonces
-      </Button>
-
-      <Card
-        style={{
-          borderRadius: 12,
-          border: '1px solid #E5E7EB',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-        }}
-      >
-        {/* En-tête : Badges & Type */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <Space>
-            <Tag
-              color={skill.type === 'offer' ? 'green' : 'blue'}
-              style={{ fontWeight: 700, padding: '2px 8px', borderRadius: 6 }}
-            >
-              {skill.type === 'offer' ? 'Offre de service' : 'Demande d’aide'}
-            </Tag>
-            <Tag style={{ borderRadius: 6 }}>{skill.category}</Tag>
-            <Tag
-              color={skill.status === 'active' ? 'processing' : 'default'}
-              style={{ borderRadius: 6 }}
-            >
-              {skill.status === 'active' ? 'Active' : skill.status}
-            </Tag>
-          </Space>
-
-          <Text type="secondary" style={{ fontSize: 13 }}>
-            1h de service = 1 crédit-temps
-          </Text>
+    <div className="skills-page">
+      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/skills')}>Toutes les annonces</Button>
+      <header className="skill-detail-heading" style={{ background: category.background, color: category.color }}>
+        <span className="skill-cover-icon" aria-hidden="true"><Icon /></span>
+        <Space wrap>
+          <Tag color={skill.type === 'offer' ? 'green' : 'gold'}>{skill.type === 'offer' ? 'Je propose' : 'Je recherche'}</Tag>
+          <Tag>{category.label}</Tag>
+          {skill.status !== 'active' && <Tag>{skill.status === 'paused' ? 'En pause' : 'Archivée'}</Tag>}
+        </Space>
+        <h1>{skill.title}</h1>
+        <div className="skill-detail-meta">
+          <span><EnvironmentOutlined /> {skill.city || skill.owner?.city || 'Lieu à convenir'}</span>
+          <span><CalendarOutlined /> Publiée le {new Date(skill.createdAt).toLocaleDateString('fr-FR')}</span>
+          <span><ClockCircleOutlined /> Un échange sans argent</span>
         </div>
+      </header>
 
-        <Title level={2} style={{ marginTop: 0, marginBottom: 16, color: '#111827' }}>
-          {skill.title}
-        </Title>
-
-        <Paragraph style={{ fontSize: 15, lineHeight: 1.7, color: '#374151', whiteSpace: 'pre-line' }}>
-          {skill.description}
-        </Paragraph>
-
-        {/* Détails du prestataire / demandeur */}
-        <Descriptions
-          bordered
-          column={1}
-          size="middle"
-          style={{ marginTop: 24, marginBottom: 24, borderRadius: 8, overflow: 'hidden' }}
-        >
-          <Descriptions.Item label="Membre">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Space>
-                <UserOutlined style={{ color: COLORS.primary }} />
-                <Link
-                  to={`/users/${skill.owner?._id}`}
-                  style={{ fontWeight: 600, color: COLORS.primary }}
-                >
-                  {skill.owner?.name}
-                </Link>
-                {skill.owner?.averageRating !== undefined && (
-                  <Tag color="gold" icon={<StarFilled />} style={{ borderRadius: 6, margin: 0 }}>
-                    {skill.owner.averageRating.toFixed(1)} / 5 ({skill.owner.ratingCount || 0} avis)
-                  </Tag>
-                )}
-              </Space>
-
-              <Link to={`/users/${skill.owner?._id}`}>
-                <Button size="small" type="link">
-                  Voir le profil
-                </Button>
-              </Link>
+      <div className="skill-detail-grid">
+        <section className="skill-detail-panel">
+          <h2>{skill.type === 'offer' ? 'Ce que je vous propose' : 'Le coup de main que je recherche'}</h2>
+          <p className="skill-detail-description">{skill.description}</p>
+          <div className="skill-detail-note">
+            <strong>Comment ça se passe ?</strong><br />
+            {skill.type === 'offer'
+              ? 'Proposez une date et une durée. Le membre confirme le rendez-vous. Après le service, vous confirmez sa réalisation pour transférer les crédits.'
+              : "Cette annonce exprime un besoin. La réservation se fait depuis une offre de service : chaque échange a sa propre date et sa propre durée."}
+            <br />Vous pouvez gagner des crédits avec un membre et les utiliser auprès d’un autre.
+          </div>
+        </section>
+        <aside className="skill-detail-panel">
+          <div className="skill-detail-member">
+            <Avatar size={48}>{skill.owner?.name?.[0]?.toUpperCase() || '?'}</Avatar>
+            <div><strong>{skill.owner?.name || 'Membre indisponible'}</strong>
+              <small>{skill.owner?.ratingCount > 0 ? <><StarFilled style={{ color: '#E6A817' }} /> {Number(skill.owner.averageRating).toFixed(1)} · {skill.owner.ratingCount} avis</> : 'Pas encore d’avis'}</small>
             </div>
-          </Descriptions.Item>
+          </div>
+          {skill.owner?.bio && <p className="skill-detail-bio">{skill.owner.bio}</p>}
+          {skill.owner && <Link to={`/users/${skill.owner._id}`}>Découvrir son profil →</Link>}
+          <div className="skill-detail-price"><strong>1 heure = 1 crédit</strong><small>Du temps partagé, sans échange d’argent.</small></div>
+          <div className="skill-detail-actions">
+            {canBook && <Button size="large" type="primary" icon={<CalendarOutlined />} onClick={() => setBookingOpen(true)}>Demander ce service</Button>}
+            {!user && skill.type === 'offer' && skill.status === 'active' && skill.owner && <Button size="large" type="primary" onClick={() => navigate('/login')}>Se connecter pour réserver</Button>}
+            {isOwner && <Button icon={<EditOutlined />} onClick={() => navigate(`/skills/${id}/edit`)}>Modifier mon annonce</Button>}
+            {(isOwner || isAdmin) && <Popconfirm title="Supprimer cette annonce ?" onConfirm={handleDelete} okText="Supprimer" cancelText="Annuler"><Button danger loading={deleting} icon={<DeleteOutlined />}>{isOwner ? 'Supprimer' : 'Modérer cette annonce'}</Button></Popconfirm>}
+          </div>
+        </aside>
+      </div>
 
-          <Descriptions.Item label="Ville de réalisation">
-            {skill.city || skill.owner?.city || 'À convenir'}
-          </Descriptions.Item>
-
-          <Descriptions.Item label="Date de publication">
-            {new Date(skill.createdAt).toLocaleDateString('fr-FR', {
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric',
-            })}
-          </Descriptions.Item>
-        </Descriptions>
-
-        {/* Actions principales */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          {canBook && (
-            <Button
-              type="primary"
-              size="large"
-              icon={<CalendarOutlined />}
-              onClick={() => setBookingModalOpen(true)}
-              style={{
-                background: COLORS.primary,
-                borderRadius: 8,
-                fontWeight: 700,
-                padding: '0 28px',
-                height: 44,
-              }}
-            >
-              Réserver ce service
-            </Button>
-          )}
-
-          {!user && skill.type === 'offer' && (
-            <Button
-              type="primary"
-              size="large"
-              onClick={() => navigate('/login')}
-              style={{ background: COLORS.primary, borderRadius: 8 }}
-            >
-              Connectez-vous pour réserver
-            </Button>
-          )}
-
-          {isOwner && (
-            <Space orientation="horizontal">
-              <Button
-                icon={<EditOutlined />}
-                onClick={() => navigate(`/skills/${id}/edit`)}
-                style={{ borderRadius: 8 }}
-              >
-                Modifier mon annonce
-              </Button>
-
-              <Popconfirm
-                title="Supprimer cette annonce ?"
-                description="Cette action est irréversible."
-                onConfirm={handleDelete}
-                okText="Oui, supprimer"
-                cancelText="Annuler"
-              >
-                <Button danger icon={<DeleteOutlined />} style={{ borderRadius: 8 }}>
-                  Supprimer
-                </Button>
-              </Popconfirm>
-            </Space>
-          )}
-
-          {isAdmin && !isOwner && (
-            <Popconfirm
-              title="Modérer et supprimer cette annonce ?"
-              description="En tant qu'administrateur, cette annonce sera retirée du catalogue."
-              onConfirm={handleAdminDelete}
-              okText="Oui, supprimer"
-              cancelText="Annuler"
-            >
-              <Button
-                danger
-                loading={adminDeleting}
-                icon={<SafetyCertificateOutlined />}
-                style={{ borderRadius: 8 }}
-              >
-                Modérer cette annonce (Admin)
-              </Button>
-            </Popconfirm>
-          )}
-        </div>
-      </Card>
-
-      {/* Modal de réservation */}
-      {canBook && (
-        <CreateBookingModal
-          open={bookingModalOpen}
-          onClose={() => setBookingModalOpen(false)}
-          onSuccess={() => {
-            navigate('/dashboard');
-          }}
-          initialProvider={skill.owner}
-          initialSkill={skill}
-        />
-      )}
+      <section className="skills-similar" aria-labelledby="similar-title">
+        <div className="skills-results-heading"><div><span className="skills-eyebrow" style={{ color: '#2B3FA3' }}>Continuez à explorer</span><h2 id="similar-title">D’autres annonces similaires</h2><p>Dans la catégorie {category.label.toLowerCase()}, le même type d’annonce en priorité.</p></div><Link to={`/skills?category=${encodeURIComponent(skill.category)}`}>Voir la catégorie →</Link></div>
+        {similarError ? <Alert type="warning" message="Les suggestions sont momentanément indisponibles." /> : <Spin spinning={similarLoading}>
+          {!similarLoading && !similar.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Pas encore d’autre annonce dans cette catégorie." /> : <div className="skills-similar-grid">{similar.map((item) => <SkillCard key={item._id} skill={item} compact currentUserId={user?._id} />)}</div>}
+        </Spin>}
+      </section>
+      {canBook && <CreateBookingModal open={bookingOpen} onClose={() => setBookingOpen(false)} initialProvider={skill.owner} initialSkill={skill} onSuccess={() => navigate('/dashboard?tab=outgoing')} />}
     </div>
   );
 }

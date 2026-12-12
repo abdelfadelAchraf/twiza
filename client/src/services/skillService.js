@@ -1,5 +1,8 @@
 import api from './api';
 
+export const getSimilarSkillsRequest = (id) =>
+    api.get(`/skills/${id}/similar`).then((res) => res.data);
+
 // POST /api/skills — créer une annonce
 export const createSkillRequest = (payload) =>
     api.post('/skills', payload).then((res) => res.data);

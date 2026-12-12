@@ -5,6 +5,8 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
+  "seed": "node seed/runSeed.js",
+  "test": "node --test tests/*.test.js",
   "start": "node server.js",
   "predev": "docker compose -f ../docker-compose.yml up -d --wait",
   "dev": "nodemon server.js",

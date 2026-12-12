@@ -5,6 +5,7 @@ import {
   updateSkill,
   deleteSkill,
   getSkills,
+  getSimilarSkills,
 } from '../controllers/skillController.js';
 import { protect } from '../middleware/authMiddleware.js';
 
@@ -14,7 +15,8 @@ const router = express.Router();
 
 router.post('/', protect, createSkill);   // POST   /api/skills
 router.get('/', getSkills);   // GET /api/skills  — pas besoin de protect, public
-router.get('/:id', protect, getSkillById);  // GET    /api/skills/:id
+router.get('/:id/similar', getSimilarSkills);
+router.get('/:id', getSkillById);  // Lecture publique ; réservation réservée aux membres.
 router.put('/:id', protect, updateSkill);   // PUT    /api/skills/:id
 router.delete('/:id', protect, deleteSkill);   // DELETE /api/skills/:id
 

@@ -30,6 +30,14 @@ const bookingSchema = new mongoose.Schema(
     endDate: {
       type: Date,
     },
+    // La date du rendez-vous ne change qu'après l'accord du demandeur.
+    proposedSlot: {
+      type: new mongoose.Schema({
+        date: { type: Date, required: true },
+        createdAt: { type: Date, default: Date.now },
+      }),
+      default: null,
+    },
     message: {
       type: String,
       trim: true,
